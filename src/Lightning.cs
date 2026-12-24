@@ -5,28 +5,66 @@ using Random = UnityEngine.Random;
 
 namespace BladeCombo
 {
-    // Raise a hand above your head and squeeze grip + trigger to strike the enemy you are looking at.
+    // With the lightning spell selected, hold that hand above your head, then pull it down to strike.
     public class Lightning
     {
-        const float Cooldown = 4f, Range = 15f, Damage = 30f;
+        const float Cooldown = 2f, Range = 15f, Damage = 30f;
+        const float HoldTime = 0.5f, PullTime = 0.8f;
 
-        bool rightWas, leftWas;
+        class Gesture
+        {
+            public readonly LightningSpell spell = new LightningSpell();
+            public float raisedSince = -1f, readyUntil;
+            public bool buzzed;
+        }
+
+        readonly Gesture right = new Gesture(), left = new Gesture();
         float nextStrike;
         AudioClip thunder;
 
         public void Update(Creature player, Juggle juggle)
         {
-            bool right = Pressed(player.handRight, Side.Right, ref rightWas);
-            bool left = Pressed(player.handLeft, Side.Left, ref leftWas);
-            if (!right && !left || Time.time < nextStrike) return;
+            if (Pulled(player.handRight, Side.Right, right)) Strike(player.handRight, Side.Right, juggle);
+            if (Pulled(player.handLeft, Side.Left, left)) Strike(player.handLeft, Side.Left, juggle);
+        }
+
+        // True on the moment a hand that was held up gets pulled down.
+        bool Pulled(RagdollHand hand, Side side, Gesture g)
+        {
+            Camera head = Camera.main;
+            if (hand == null || head == null) return false;
+            float height = hand.transform.position.y - head.transform.position.y;
+
+            if (height > 0.1f)
+            {
+                if (g.raisedSince < 0f) g.raisedSince = Time.time;
+                if (Time.time - g.raisedSince >= HoldTime && g.spell.IsSelected(hand))
+                {
+                    g.readyUntil = Time.time + PullTime;
+                    if (!g.buzzed) PlayerControl.GetHand(side)?.HapticShort(0.5f);
+                    g.buzzed = true;
+                }
+                return false;
+            }
+
+            g.raisedSince = -1f;
+            g.buzzed = false;
+            if (Time.time >= g.readyUntil || height > -0.25f) return false;
+            g.readyUntil = 0f;
+            return true;
+        }
+
+        void Strike(RagdollHand hand, Side side, Juggle juggle)
+        {
+            if (Time.time < nextStrike) return;
 
             Creature target = LookedAt();
             if (target == null) return;
             nextStrike = Time.time + Cooldown;
 
             Vector3 point = Chest(target);
-            Vfx.Bolt(point, (right ? player.handRight : player.handLeft).transform.position);
-            PlayerControl.GetHand(right ? Side.Right : Side.Left)?.HapticShort(1f);
+            Vfx.Bolt(point, hand.transform.position);
+            PlayerControl.GetHand(side)?.HapticShort(1f);
 
             // Each step is separate so one failing does not stop the others.
             try { PlayThunder(point); } catch (Exception e) { Debug.LogException(e); }
@@ -35,16 +73,6 @@ namespace BladeCombo
         }
 
         static void Hurt(Creature target) { target.Damage(Damage); }
-
-        static bool Pressed(RagdollHand hand, Side side, ref bool was)
-        {
-            var input = PlayerControl.GetHand(side);
-            bool now = input != null && input.gripPressed && input.usePressed;
-            bool just = now && !was;
-            was = now;
-            Camera head = Camera.main;
-            return just && hand != null && head != null && hand.transform.position.y > head.transform.position.y + 0.1f;
-        }
 
         static Vector3 Chest(Creature c)
         {

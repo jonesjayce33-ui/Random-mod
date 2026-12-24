@@ -14,7 +14,7 @@ Download `BladeCombo-mod.zip` from Releases. Unzip and copy the `BladeCombo` fol
 - Slam an enemy with telekinesis to bounce it.
 - Uppercut an enemy to launch it about 2 m up, where it hangs for 3 seconds.
 - Other hits shove standing enemies back.
-- Lightning strike: raise a hand above your head, face an enemy, and squeeze grip + trigger. 4 second cooldown.
+- Lightning strike: with the lightning spell selected, hold that hand above your head for half a second, face an enemy, then pull it down. The normal spell is unchanged.
 - Hands crackle during a combo: blue, then purple at 5 hits, red at 9.
 - Ground bounces throw up rock chunks.
 - Only hits made while your hand is swinging near the enemy count, so thrown weapons don't.
