@@ -11,7 +11,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: dotnet build build/mod/BladeCombo.csproj -c Release -o out
-      - run: mkdir -p dist/BladeCombo && cp out/BladeCombo.dll mod/*.json dist/BladeCombo/
+      - run: mkdir -p dist/BladeCombo && cp out/BladeCombo.dll mod/* dist/BladeCombo/
       - uses: actions/upload-artifact@v4
         with:
           name: BladeCombo-mod
@@ -21,4 +21,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && zip -r ../BladeCombo-mod.zip BladeCombo)
-          gh release create "test-${{ github.run_number }}" BladeCombo-mod.zip dist/BladeCombo/BladeCombo.dll dist/BladeCombo/*.json --title "BladeCombo test ${{ github.run_number }}" --notes "Untested in game. Unzip and copy the BladeCombo folder into the Mods folder."
+          gh release create "test-${{ github.run_number }}" BladeCombo-mod.zip dist/BladeCombo/BladeCombo.dll dist/BladeCombo/*.json dist/BladeCombo/config.txt --title "BladeCombo test ${{ github.run_number }}" --notes "Untested in game. Unzip and copy the BladeCombo folder into the Mods folder."

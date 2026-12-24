@@ -5,27 +5,26 @@ using UnityEngine;
 
 namespace BladeCombo
 {
-    // Chain hits to build a combo. Higher tiers give bigger, hotter effects.
+    // Entry point: listens for hits, runs the combo rules and drives the effects.
     public class ComboScript : ThunderScript
     {
-        const float Window = 3f;     // seconds to land the next hit
-        const float MinSpeed = 1.5f; // ignore light touches
-        const float Reach = 2.5f;    // hits farther from you are not counted as yours
-        const float Gap = 0.25f;     // stops one swing counting twice
-
         readonly Dictionary<Creature, Creature.DamageEvent> hooked = new Dictionary<Creature, Creature.DamageEvent>();
         readonly Dictionary<Creature, float> lastHit = new Dictionary<Creature, float>();
-        readonly Juggle juggle = new Juggle();
+        struct Queued { public Creature target; public CollisionInstance hit; public Vector3 point; }
+        readonly List<Queued> queue = new List<Queued>();
+
+        readonly ComboEngine engine = new ComboEngine();
+        readonly Attacks attacks = new Attacks();
+        readonly Combat combat = new Combat();
         readonly Lightning lightning = new Lightning();
         readonly Aura rightAura = new Aura(), leftAura = new Aura();
-        bool abilityBroken;
-        int count;
-        float comboTime, nextScan;
-        bool broken, juggleBroken;
+        float nextScan, nextConfig;
+        bool scanBroken, handsBroken, physicsBroken;
 
         public override void ScriptEnable()
         {
             base.ScriptEnable();
+            Config.Load();
             Debug.Log("[BladeCombo] loaded");
         }
 
@@ -39,33 +38,84 @@ namespace BladeCombo
         public override void ScriptUpdate()
         {
             base.ScriptUpdate();
-            if (!abilityBroken)
+            float now = Time.unscaledTime;
+            if (now >= nextConfig) { nextConfig = now + 5f; Config.Load(); }
+
+            if (!handsBroken)
             {
                 try { UpdateHands(); }
-                catch (Exception e) { abilityBroken = true; Debug.LogException(e); }
+                catch (Exception e) { handsBroken = true; Debug.LogException(e); }
             }
-            if (broken || Time.unscaledTime < nextScan) return;
-            nextScan = Time.unscaledTime + 0.5f;
+
+            if (scanBroken || now < nextScan) return;
+            nextScan = now + 0.5f;
             try { Scan(); }
-            catch (Exception e) { broken = true; Debug.LogException(e); }
+            catch (Exception e) { scanBroken = true; Debug.LogException(e); }
         }
 
         public override void ScriptFixedUpdate()
         {
             base.ScriptFixedUpdate();
-            if (juggleBroken) return;
-            try { juggle.FixedUpdate(); }
-            catch (Exception e) { juggleBroken = true; Debug.LogException(e); }
+            if (physicsBroken) return;
+            try
+            {
+                Creature player = Player.local != null ? Player.local.creature : null;
+                if (player != null && player.loaded)
+                {
+                    attacks.Sample(player);
+                    // Hits are handled here, outside the game's damage callback.
+                    foreach (Queued q in queue) Handle(q, player);
+                }
+                queue.Clear();
+                combat.FixedUpdate();
+            }
+            catch (Exception e) { physicsBroken = true; Debug.LogException(e); }
+        }
+
+        void Handle(Queued q, Creature player)
+        {
+            Creature target = q.target;
+            if (target == null || !target.loaded) return;
+            float now = Time.unscaledTime;
+            if (lastHit.TryGetValue(target, out float previous) && now - previous < 0.25f) return;
+            if (!attacks.Identify(q.hit, q.point, out Limb limb, out Dir dir)) return;
+            if (!Config.WeaponsCount && (limb == Limb.LeftWeapon || limb == Limb.RightWeapon)) return;
+            lastHit[target] = now;
+
+            engine.Window = Config.ComboWindow;
+            engine.Difficulty = Config.Difficulty;
+            Finisher finisher = engine.Register(limb, dir, now, Combat.Airborne(target));
+            if (!Config.Finishers) finisher = Finisher.None;
+            int count = engine.Count;
+
+            combat.Hit(target, player, dir, finisher);
+            Feedback(q.point, limb, count, finisher);
+        }
+
+        void Feedback(Vector3 point, Limb limb, int count, Finisher finisher)
+        {
+            int tier = Mathf.Min(count / 3 + 1, 4);
+            Color color = Vfx.ComboColor(count);
+            if (Config.Sparks) Vfx.Burst(point, color, tier);
+            if (Config.ComboNumber && count >= 2) Vfx.Number(point, count, color, tier);
+
+            bool big = finisher != Finisher.None;
+            if (big && Config.ScreenFlash) Vfx.ViewFlash(color, Config.ScreenShake);
+            if (!Config.Haptics) return;
+            bool left = limb == Limb.LeftHand || limb == Limb.LeftFoot || limb == Limb.LeftWeapon;
+            PlayerControl.GetHand(left ? Side.Left : Side.Right)?.HapticShort(big ? 1f : Mathf.Min(0.3f + count * 0.07f, 0.8f));
+            if (big) PlayerControl.GetHand(left ? Side.Right : Side.Left)?.HapticShort(1f);
         }
 
         void UpdateHands()
         {
             Creature player = Player.local != null ? Player.local.creature : null;
             if (player == null || !player.loaded) return;
-            if (Time.unscaledTime - comboTime > Window) count = 0;
+            engine.Expire(Time.unscaledTime);
+            int count = Config.HandAura ? engine.Count : 0;
             rightAura.Show(player.handRight != null ? player.handRight.transform : null, count);
             leftAura.Show(player.handLeft != null ? player.handLeft.transform : null, count);
-            lightning.Update(player, juggle);
+            if (Config.Lightning) lightning.Update(player, combat);
         }
 
         // Listens to every creature, including the player, as they appear.
@@ -99,10 +149,11 @@ namespace BladeCombo
                 if (pair.Key != null) pair.Key.OnDamageEvent -= pair.Value;
             hooked.Clear();
             lastHit.Clear();
-            juggle.Clear();
+            queue.Clear();
+            combat.Clear();
             rightAura.Destroy();
             leftAura.Destroy();
-            count = 0;
+            engine.Reset();
         }
 
         void OnHit(Creature target, CollisionInstance hit, EventTime time)
@@ -110,30 +161,10 @@ namespace BladeCombo
             if (time != EventTime.OnEnd || hit == null) return;
             try
             {
-                if (hit.impactVelocity.magnitude < MinSpeed) return;
-
+                if (hit.impactVelocity.magnitude < 1f) return;
                 // Getting hit breaks the combo.
-                if (target.isPlayer) { count = 0; return; }
-
-                Creature player = Player.local != null ? Player.local.creature : null;
-                if (player == null) return;
-                Vector3 offset = hit.contactPoint - player.transform.position;
-                offset.y = 0f; // launched enemies are high up, so only count distance along the floor
-                if (offset.magnitude > Reach) return;
-                // The floor hurting an enemy also counts as damage. Only a swinging hand is your hit.
-                if (!juggle.hands.Swinging(player, hit.contactPoint)) return;
-
-                float now = Time.unscaledTime;
-                if (lastHit.TryGetValue(target, out float previous) && now - previous < Gap) return;
-                lastHit[target] = now;
-                juggle.Queue(target, hit.contactPoint);
-                count = now - comboTime <= Window ? count + 1 : 1;
-                comboTime = now;
-
-                if (count < 2) return;
-                int tier = Mathf.Min(count / 3 + 1, 4);
-                Vfx.Burst(hit.contactPoint, Vfx.ComboColor(count), tier);
-                Vfx.Number(hit.contactPoint, count, Vfx.ComboColor(count), tier);
+                if (target.isPlayer) { engine.Reset(); return; }
+                if (queue.Count < 8) queue.Add(new Queued { target = target, hit = hit, point = hit.contactPoint });
             }
             catch (Exception e) { Debug.LogException(e); }
         }

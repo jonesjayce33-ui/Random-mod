@@ -1,22 +1,43 @@
-# BladeCombo (untested in game)
+# BladeCombo (not yet fully tested in game)
 
-A hit-combo mod with code-drawn VFX for Blade & Sorcery: Nomad (1.0.x).
+A combat combo mod for Blade & Sorcery: Nomad (1.0.x).
 
-Download `BladeCombo-mod.zip` from Releases. Unzip and copy the `BladeCombo` folder to
-`Android/data/com.Warpfrog.BladeAndSorcery/files/Mods/`
+## Install
+Download `BladeCombo-mod.zip` from Releases, unzip it, and copy the `BladeCombo` folder to
+`Android/data/com.Warpfrog.BladeAndSorcery/files/Mods/` (delete the old copy first).
 
-- Hit enemies within 3 seconds of each other to build a combo. Getting hit resets it.
-- From 2 hits you get a light flash, shockwave ring, sparks and a floating number.
-- Colors and size step up at 3, 6 and 9 hits.
-- Hit an airborne enemy to hold it in the air for 3 seconds.
-- Hit it with a downward swing to spike it. It bounces off the ground and floats about a second.
-- Hit an enemy lying on the ground to bounce it.
-- Slam an enemy with telekinesis to bounce it.
-- Uppercut an enemy to launch it about 2 m up, where it hangs for 3 seconds.
-- Other hits shove standing enemies back.
-- Lightning strike: with the lightning spell selected, hold that hand above your head for half a second, face an enemy, then pull it down. The normal spell is unchanged.
-- Hands crackle during a combo: blue, then purple at 5 hits, red at 9.
-- Ground bounces throw up rock chunks.
-- Only hits made while your hand is swinging near the enemy count, so thrown weapons don't.
+## Moves
+Punches, kicks and weapon hits chain together. Repeating the exact same move adds nothing.
 
-No game files are needed to build: `stubs/` holds compile-time declarations. GitHub Actions builds on every push.
+| Finisher | How |
+|---|---|
+| Cyclone Kick | punch, punch, kick |
+| Rising Dragon | punch, punch, uppercut |
+| Breaker | kick, kick (two different kicks) |
+| Flurry | four punches, alternating hands |
+| Meteor | third hit or later, downward on an airborne enemy |
+
+- Uppercut launches. Airborne hits keep the enemy up. A downward hit spikes and bounces it.
+- Telekinesis slams also bounce.
+- Lightning strike: with the lightning spell selected, hold that hand above your head for half a second, face an enemy, pull down.
+
+## Settings
+Edit `config.txt` in the mod folder. Changes are picked up within 5 seconds.
+
+## Architecture
+| File | Job |
+|---|---|
+| `ComboScript.cs` | entry point, listens for damage, feedback |
+| `Attacks.cs` | which hand or foot hit, and in which direction |
+| `ComboEngine.cs` | chains, repetition, difficulty, finishers (no game code) |
+| `Combat.cs` | stagger, knockdown, juggle, bounce, finisher motion |
+| `Lightning.cs`, `LightningSpell.cs` | lightning strike |
+| `Vfx.cs`, `MoreVfx.cs` | effects drawn in code |
+| `Config.cs` | settings file |
+
+`stubs/` holds compile-time declarations, so no game files are needed to build. The mod patches nothing and overrides no game data, which helps it sit alongside other combat mods.
+
+## Limits
+- No new stagger animations (needs Unity assets): a short animation slowdown plus knockback is used.
+- The camera is never shaken (motion sickness); the edge flash shakes instead.
+- Settings are a text file, not an in-game menu.

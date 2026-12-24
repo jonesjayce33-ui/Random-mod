@@ -50,9 +50,36 @@ namespace BladeCombo
             Burst(target, color, 4);
         }
 
+        public static void Finish(Vector3 point, Finisher finisher)
+        {
+            Color color = finisher == Finisher.RisingDragon ? new Color(1f, 0.75f, 0.15f)
+                : finisher == Finisher.Meteor ? new Color(1f, 0.35f, 0.05f)
+                : finisher == Finisher.Flurry ? new Color(0.3f, 1f, 0.9f)
+                : new Color(1f, 0.1f, 0.2f);
+            Burst(point, color, 6);
+            Burst(point, Color.white, 3);
+        }
+
+        // A border of light at the edge of view. The camera itself is never moved, to avoid motion sickness.
+        public static void ViewFlash(Color color, bool shake)
+        {
+            Camera head = Camera.main;
+            if (head == null) return;
+            var root = new GameObject("BladeComboFlash");
+            root.transform.SetParent(head.transform, false);
+            root.transform.localPosition = new Vector3(0f, 0f, 0.5f);
+            var line = Line(root.transform, new Color(color.r, color.g, color.b, 0.5f), 0.05f, 4);
+            line.loop = true;
+            line.SetPositions(new[] { new Vector3(-.36f, -.3f), new Vector3(.36f, -.3f), new Vector3(.36f, .3f), new Vector3(-.36f, .3f) });
+            var anim = root.AddComponent<FlashAnim>();
+            anim.line = line;
+            anim.shake = shake;
+        }
+
         // Ground breaking: rock chunks fly up and a flat shockwave spreads.
         public static void Slam(Vector3 floor)
         {
+            if (!Config.Sparks) return;
             var root = new GameObject("BladeComboSlam");
             root.transform.position = floor + Vector3.up * 0.05f;
             var anim = root.AddComponent<SlamAnim>();
@@ -68,6 +95,22 @@ namespace BladeCombo
             }
             anim.ring = Line(root.transform, Color.white, 0.06f, 40);
             anim.ring.loop = true;
+        }
+    }
+
+    public class FlashAnim : MonoBehaviour
+    {
+        public LineRenderer line;
+        public bool shake;
+        float age;
+
+        void Update()
+        {
+            age += Time.unscaledDeltaTime;
+            if (age >= 0.2f) { Destroy(gameObject); return; }
+            float fade = 1f - age / 0.2f;
+            line.widthMultiplier = 0.05f * fade;
+            if (shake) line.transform.localPosition = (Vector3)(Random.insideUnitCircle * (0.02f * fade));
         }
     }
 

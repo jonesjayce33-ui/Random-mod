@@ -1,0 +1,30 @@
+# BladeCombo settings. Change the value after = and save.
+
+# Easy, Normal or Hard
+Difficulty=Normal
+# Seconds to land the next hit (Easy makes it longer, Hard shorter)
+ComboWindow=3
+
+# Turn features on or off (true or false)
+Knockdown=true
+Stagger=true
+Juggle=true
+Bounce=true
+Finishers=true
+WeaponsCount=true
+ComboNumber=true
+Sparks=true
+ScreenFlash=true
+ScreenShake=true
+Haptics=true
+HandAura=true
+Lightning=true
+
+# Strength (speeds are in metres per second)
+LaunchStrength=6.5
+HangTime=3
+Knockback=3.5
+FinisherKnockback=9
+FinisherDamage=15
+LightningDamage=30
+EffectSize=1

@@ -33,12 +33,13 @@ namespace BladeCombo
         {
             var root = new GameObject("BladeComboBurst");
             root.transform.position = point;
+            root.transform.localScale = Vector3.one * Mathf.Clamp(Config.EffectSize, 0.2f, 3f);
             var anim = root.AddComponent<BurstAnim>();
             anim.tier = tier;
             anim.flash = root.AddComponent<Light>();
             anim.flash.type = LightType.Point;
             anim.flash.color = color;
-            anim.flash.range = 1f + tier * 0.6f;
+            anim.flash.range = (1f + tier * 0.6f) * Config.EffectSize;
 
             anim.ring = Line(root.transform, color, 0f, 32);
             anim.ring.loop = true;

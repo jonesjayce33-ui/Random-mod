@@ -8,7 +8,7 @@ namespace BladeCombo
     // With the lightning spell selected, hold that hand above your head, then pull it down to strike.
     public class Lightning
     {
-        const float Cooldown = 2f, Range = 15f, Damage = 30f;
+        const float Cooldown = 2f, Range = 15f;
         const float HoldTime = 0.5f, PullTime = 0.8f;
 
         class Gesture
@@ -22,10 +22,10 @@ namespace BladeCombo
         float nextStrike;
         AudioClip thunder;
 
-        public void Update(Creature player, Juggle juggle)
+        public void Update(Creature player, Combat combat)
         {
-            if (Pulled(player.handRight, Side.Right, right)) Strike(player.handRight, Side.Right, juggle);
-            if (Pulled(player.handLeft, Side.Left, left)) Strike(player.handLeft, Side.Left, juggle);
+            if (Pulled(player.handRight, Side.Right, right)) Strike(player.handRight, Side.Right, combat);
+            if (Pulled(player.handLeft, Side.Left, left)) Strike(player.handLeft, Side.Left, combat);
         }
 
         // True on the moment a hand that was held up gets pulled down.
@@ -54,7 +54,7 @@ namespace BladeCombo
             return true;
         }
 
-        void Strike(RagdollHand hand, Side side, Juggle juggle)
+        void Strike(RagdollHand hand, Side side, Combat combat)
         {
             if (Time.time < nextStrike) return;
 
@@ -68,11 +68,11 @@ namespace BladeCombo
 
             // Each step is separate so one failing does not stop the others.
             try { PlayThunder(point); } catch (Exception e) { Debug.LogException(e); }
-            try { juggle.Launch(target); } catch (Exception e) { Debug.LogException(e); }
+            try { combat.Launch(target, Config.LaunchStrength); } catch (Exception e) { Debug.LogException(e); }
             try { Hurt(target); } catch (Exception e) { Debug.LogException(e); }
         }
 
-        static void Hurt(Creature target) { target.Damage(Damage); }
+        static void Hurt(Creature target) { target.Damage(Config.LightningDamage); }
 
         static Vector3 Chest(Creature c)
         {

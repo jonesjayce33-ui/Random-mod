@@ -4,16 +4,10 @@ using UnityEngine;
 
 namespace BladeCombo
 {
-    // Air juggling: hang on airborne hits, spike on downward hits, bounce off the ground after a slam.
-    public class Juggle
+    // What happens to an enemy after a hit: stagger, knockdown, juggle, bounce and finishers.
+    public class Combat
     {
-        const float HangTime = 3f;      // after an airborne hit
-        const float BounceHang = 1.2f;  // extra float at the top of a bounce
-        const float BounceSpeed = 4.8f; // upward, about 1.2 m high
-        const float SpikeSpeed = 7f;
-        const float SwingSpeed = 1.8f;  // how fast your hand must move up or down to count
-        const float LaunchSpeed = 6.5f; // uppercut, about 2 m high
-        const float ShoveSpeed = 3.5f;  // knockback from other hits
+        const float BounceHang = 1.2f, BounceSpeed = 4.8f, SpikeSpeed = 7f;
         const float SlamFall = 3f;      // fall speed needed to bounce
         const float AirHeight = 0.5f, GroundHeight = 0.25f, DownHeight = 0.8f;
 
@@ -35,86 +29,124 @@ namespace BladeCombo
             return s;
         }
 
-        public readonly Hands hands = new Hands();
+        public void Clear() { states.Clear(); Unstun(true); }
 
-        public void Clear() { states.Clear(); queue.Clear(); }
+        class Held { public Animator animator; public float speed, until; }
+        readonly List<Held> held = new List<Held>();
 
-        struct Queued { public Creature target; public Vector3 point; }
-        readonly List<Queued> queue = new List<Queued>();
-
-        public void Queue(Creature target, Vector3 point)
+        // Brief hit stun: the enemy's animation almost stops for a moment.
+        void Stun(Creature c)
         {
-            if (queue.Count < 8) queue.Add(new Queued { target = target, point = point });
+            if (!Config.Stagger) return;
+            foreach (Animator a in c.GetComponentsInChildren<Animator>())
+            {
+                Held h = held.Find(x => x.animator == a);
+                if (h == null) { h = new Held { animator = a, speed = a.speed }; held.Add(h); }
+                h.until = Time.time + 0.35f;
+                a.speed = h.speed * 0.15f;
+            }
         }
 
-        void Hit(Creature c, Creature player, Vector3 point)
+        void Unstun(bool all)
         {
-            if (c == null || c.isKilled || !c.loaded || c.ragdoll == null || !Heights(c, out float low, out float high)) return;
-            float now = Time.time;
-            if (Get(c).nextAction > now) return;
-            Get(c).nextAction = now + 0.4f;
-            float swing = hands.SwingY(player, point);
-            bool downward = swing < -SwingSpeed;
-
-            if (swing > SwingSpeed)
+            for (int i = held.Count - 1; i >= 0; i--)
             {
-                // Uppercut: launch, then hang at the top like an airborne hit.
-                State s = Get(c);
-                Destabilize(c);
-                s.launch = Vector3.up * LaunchSpeed;
-                s.armedUntil = 0f;
-                s.hangStart = now + LaunchSpeed / 9.81f;
-                s.hangEnd = s.hangStart + HangTime;
-                Vfx.Burst(point, new Color(1f, 0.8f, 0.2f), 4);
-                return;
+                if (!all && Time.time < held[i].until) continue;
+                if (held[i].animator != null) held[i].animator.speed = held[i].speed;
+                held.RemoveAt(i);
             }
+        }
 
+        public static bool Airborne(Creature c)
+        {
+            return c.ragdoll != null && Heights(c, out float low, out _) && low > AirHeight;
+        }
+
+        public void Hit(Creature c, Creature player, Dir dir, Finisher finisher)
+        {
+            if (c == null || !c.loaded || c.ragdoll == null || !Heights(c, out float low, out float high)) return;
+            float now = Time.time;
+            State s = Get(c);
+            if (finisher == Finisher.None && s.nextAction > now) return;
+            s.nextAction = now + 0.25f;
+            if (!c.isKilled) Stun(c);
+
+            Vector3 away = c.ragdoll.transform.position - player.transform.position;
+            away.y = 0f;
+            away.Normalize();
+
+            if (finisher != Finisher.None) { Finish(c, s, away, finisher); return; }
 
             if (low > AirHeight)
             {
-                State s = Get(c);
+                if (!Config.Juggle) return;
                 Destabilize(c);
-                if (downward)
-                {
-                    s.hangEnd = 0f;
-                    s.armedUntil = now + 2f;
-                    s.launch = Vector3.down * SpikeSpeed;
-                }
+                if (dir == Dir.Down) Spike(s);
                 else
                 {
                     s.hangStart = now;
-                    s.hangEnd = now + HangTime;
+                    s.hangEnd = now + Config.HangTime;
                     s.armedUntil = 0f;
                     s.launch = Vector3.up * 0.5f;
                 }
             }
             else if (high < DownHeight)
             {
+                if (!Config.Bounce) return;
                 Destabilize(c);
-                Bounce(Get(c), now); // hit while lying on the ground
+                Bounce(s, now);
                 Vfx.Slam(floor);
-                Vfx.Burst(point, Color.white, 2);
             }
-            else
+            else if (dir == Dir.Up && Config.Juggle)
             {
-                State s = Get(c);
+                Launch(c, Config.LaunchStrength);
+                Vfx.Burst(c.ragdoll.transform.position + Vector3.up, new Color(1f, 0.8f, 0.2f), 4);
+            }
+            else if (Config.Knockdown)
+            {
                 Destabilize(c);
-                Vector3 away = c.ragdoll.transform.position - player.transform.position;
-                away.y = 0f;
-                if (downward) s.armedUntil = now + 2f; // knocked down from standing
-                s.launch = away.normalized * ShoveSpeed + (downward ? Vector3.down * 3f : Vector3.up * 1.5f);
+                if (dir == Dir.Down) s.armedUntil = now + 2f;
+                s.launch = away * Config.Knockback + (dir == Dir.Down ? Vector3.down * 3f : Vector3.up * 1.5f);
             }
         }
 
-        // Throws an enemy up to hang, like an uppercut.
-        public void Launch(Creature c)
+        void Spike(State s)
+        {
+            s.hangEnd = 0f;
+            s.armedUntil = Time.time + 2f;
+            s.launch = Vector3.down * SpikeSpeed;
+        }
+
+        void Finish(Creature c, State s, Vector3 away, Finisher finisher)
+        {
+            Destabilize(c);
+            float power = Config.FinisherKnockback;
+            s.hangEnd = 0f;
+            s.armedUntil = 0f;
+            if (finisher == Finisher.RisingDragon) Launch(c, Config.LaunchStrength * 1.4f);
+            else if (finisher == Finisher.Meteor) { Spike(s); s.launch = Vector3.down * power + away; }
+            else if (finisher == Finisher.CycloneKick) s.launch = away * power + Vector3.up * (power * 0.5f);
+            else s.launch = away * power + Vector3.up * 2f;
+
+            Vfx.Finish(c.ragdoll.transform.position + Vector3.up, finisher);
+            if (Config.FinisherDamage > 0f && !c.isKilled) Damage(c, Config.FinisherDamage);
+        }
+
+        static void Damage(Creature c, float amount)
+        {
+            try { c.Damage(amount); }
+            catch (System.Exception e) { Debug.LogException(e); }
+        }
+
+        // Throws an enemy up to hang in the air.
+        public void Launch(Creature c, float speed)
         {
             State s = Get(c);
             Destabilize(c);
-            s.launch = Vector3.up * LaunchSpeed;
+            s.launch = Vector3.up * speed;
             s.armedUntil = 0f;
-            s.hangStart = Time.time + LaunchSpeed / 9.81f;
-            s.hangEnd = s.hangStart + HangTime;
+            s.hangStart = Time.time + speed / 9.81f;
+            s.hangEnd = s.hangStart + Config.HangTime;
         }
 
         public void FixedUpdate()
@@ -122,13 +154,7 @@ namespace BladeCombo
             float now = Time.time;
             if (Creature.allActive == null) return;
 
-            Creature player = Player.local != null ? Player.local.creature : null;
-            if (player != null)
-            {
-                hands.Sample(player);
-                foreach (Queued q in queue) Hit(q.target, player, q.point);
-            }
-            queue.Clear();
+            Unstun(false);
 
             // A telekinesis grab arms the bounce, including for a short time after you let go.
             foreach (Creature c in Creature.allActive)
@@ -160,7 +186,7 @@ namespace BladeCombo
                 float speed = VerticalSpeed(c);
                 s.fall = Mathf.Max(s.fall * 0.92f, -speed);
 
-                if (!c.isKilled && now >= s.nextAction && now < s.armedUntil && s.fall >= SlamFall && Heights(c, out float low, out _) && low < GroundHeight)
+                if (Config.Bounce && !c.isKilled && now >= s.nextAction && now < s.armedUntil && s.fall >= SlamFall && Heights(c, out float low, out _) && low < GroundHeight)
                 {
                     s.nextAction = now + 0.4f;
                     Bounce(s, now);
