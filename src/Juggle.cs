@@ -35,6 +35,8 @@ namespace BladeCombo
             return s;
         }
 
+        public readonly Hands hands = new Hands();
+
         public void Clear() { states.Clear(); queue.Clear(); }
 
         struct Queued { public Creature target; public Vector3 point; }
@@ -51,7 +53,7 @@ namespace BladeCombo
             float now = Time.time;
             if (Get(c).nextAction > now) return;
             Get(c).nextAction = now + 0.4f;
-            float swing = SwingY(player, point);
+            float swing = hands.SwingY(player, point);
             bool downward = swing < -SwingSpeed;
 
             if (swing > SwingSpeed)
@@ -110,7 +112,10 @@ namespace BladeCombo
 
             Creature player = Player.local != null ? Player.local.creature : null;
             if (player != null)
+            {
+                hands.Sample(player);
                 foreach (Queued q in queue) Hit(q.target, player, q.point);
+            }
             queue.Clear();
 
             // A telekinesis grab arms the bounce, including for a short time after you let go.
@@ -171,20 +176,6 @@ namespace BladeCombo
             if (c.isKilled || Time.time < s.nextStateChange) return;
             s.nextStateChange = Time.time + 1f;
             c.ragdoll.SetState(Ragdoll.State.Destabilized);
-        }
-
-        // Vertical speed of whichever hand is closer to the hit.
-        static float SwingY(Creature player, Vector3 point)
-        {
-            float best = float.MaxValue, speed = 0f;
-            foreach (RagdollHand hand in new[] { player.handLeft, player.handRight })
-            {
-                Rigidbody body = hand != null && hand.physicBody != null ? hand.physicBody.rigidBody : null;
-                if (body == null) continue;
-                float distance = (hand.transform.position - point).sqrMagnitude;
-                if (distance < best) { best = distance; speed = body.velocity.y; }
-            }
-            return speed;
         }
 
         static IEnumerable<Rigidbody> Bodies(Creature c)
