@@ -21,9 +21,10 @@ namespace BladeCombo
 
         readonly Dictionary<Creature, Creature.DamageEvent> hooked = new Dictionary<Creature, Creature.DamageEvent>();
         readonly Dictionary<Creature, float> lastHit = new Dictionary<Creature, float>();
+        readonly Juggle juggle = new Juggle();
         int count;
         float comboTime, nextScan;
-        bool broken;
+        bool broken, juggleBroken;
 
         public override void ScriptEnable()
         {
@@ -45,6 +46,14 @@ namespace BladeCombo
             nextScan = Time.unscaledTime + 0.5f;
             try { Scan(); }
             catch (Exception e) { broken = true; Debug.LogException(e); }
+        }
+
+        public override void ScriptFixedUpdate()
+        {
+            base.ScriptFixedUpdate();
+            if (juggleBroken) return;
+            try { juggle.FixedUpdate(); }
+            catch (Exception e) { juggleBroken = true; Debug.LogException(e); }
         }
 
         // Listens to every creature, including the player, as they appear.
@@ -78,6 +87,7 @@ namespace BladeCombo
                 if (pair.Key != null) pair.Key.OnDamageEvent -= pair.Value;
             hooked.Clear();
             lastHit.Clear();
+            juggle.Clear();
             count = 0;
         }
 
@@ -97,6 +107,8 @@ namespace BladeCombo
                 float now = Time.unscaledTime;
                 if (lastHit.TryGetValue(target, out float previous) && now - previous < Gap) return;
                 lastHit[target] = now;
+                try { juggle.Hit(target, player); }
+                catch (Exception e) { Debug.LogException(e); }
                 count = now - comboTime <= Window ? count + 1 : 1;
                 comboTime = now;
 

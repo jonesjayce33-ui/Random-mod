@@ -8,6 +8,10 @@ Download `BladeCombo-mod.zip` from Releases. Unzip and copy the `BladeCombo` fol
 - Hit enemies within 3 seconds of each other to build a combo. Getting hit resets it.
 - From 2 hits you get a light flash, shockwave ring, sparks and a floating number.
 - Colors and size step up at 3, 6 and 9 hits.
+- Hit an airborne enemy to hold it in the air for 3 seconds.
+- Hit it with a downward swing to spike it. It bounces off the ground and floats about a second.
+- Hit an enemy lying on the ground to bounce it.
+- Slam an enemy with telekinesis to bounce it.
 - Any hard hit on an enemy within 2.5 m of you counts.
 
 No game files are needed to build: `stubs/` holds compile-time declarations. GitHub Actions builds on every push.

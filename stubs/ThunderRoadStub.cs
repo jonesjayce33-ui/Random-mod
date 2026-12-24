@@ -8,10 +8,23 @@ namespace ThunderRoad
     public class ThunderBehaviour : MonoBehaviour { }
     public abstract class ThunderEntity : ThunderBehaviour { }
     public class CollisionInstance { public Vector3 impactVelocity; public Vector3 contactPoint; }
+    public class PhysicBody { public Rigidbody rigidBody; }
+    public class RagdollPart : ThunderBehaviour { public PhysicBody physicBody; }
+    public class RagdollHand : RagdollPart { }
+    public class Ragdoll : ThunderBehaviour
+    {
+        public enum State { Inert = 0, Destabilized = 1, Frozen = 2, Standing = 3, Kinematic = 4, NoPhysic = 5, Disabled = 6 }
+        public bool isGrabbed, isTkGrabbed;
+        public List<RagdollPart> parts;
+        public void SetState(State newState) { }
+    }
     public class Creature : ThunderEntity
     {
         public static List<Creature> allActive;
         public bool isPlayer, isKilled, loaded;
+        public Ragdoll ragdoll;
+        public RagdollHand handLeft;
+        public RagdollHand handRight;
         public delegate void DamageEvent(CollisionInstance collisionInstance, EventTime eventTime);
         public event DamageEvent OnDamageEvent;
     }
@@ -21,5 +34,6 @@ namespace ThunderRoad
         public virtual void ScriptEnable() { }
         public virtual void ScriptDisable() { }
         public virtual void ScriptUpdate() { }
+        public virtual void ScriptFixedUpdate() { }
     }
 }
