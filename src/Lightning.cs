@@ -68,7 +68,7 @@ namespace BladeCombo
 
             // Each step is separate so one failing does not stop the others.
             try { PlayThunder(point); } catch (Exception e) { Debug.LogException(e); }
-            try { combat.Launch(target, Config.LaunchStrength); } catch (Exception e) { Debug.LogException(e); }
+            try { combat.LaunchToward(target, Camera.main.transform.position); } catch (Exception e) { Debug.LogException(e); }
             try { Hurt(target); } catch (Exception e) { Debug.LogException(e); }
         }
 

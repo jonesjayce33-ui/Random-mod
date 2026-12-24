@@ -169,6 +169,21 @@ namespace BladeCombo
             s.hangEnd = s.hangStart + Config.HangTime;
         }
 
+        // Lightning: throws the enemy in an arc to just in front of the player, then bounces once on landing.
+        public void LaunchToward(Creature c, Vector3 target)
+        {
+            State s = Get(c);
+            Destabilize(c);
+            Vector3 to = target - c.ragdoll.transform.position;
+            to.y = 0f;
+            float up = Config.LaunchStrength;
+            float air = Mathf.Max(2f * up / 9.81f, 0.5f); // seconds until it lands
+            float distance = Mathf.Max(to.magnitude - 1.5f, 0f);
+            s.launch = to.normalized * (distance / air) + Vector3.up * up;
+            s.hangStart = s.hangEnd = 0f;
+            s.armedUntil = Time.time + air + 1f;
+        }
+
         public void FixedUpdate()
         {
             float now = Time.time;
