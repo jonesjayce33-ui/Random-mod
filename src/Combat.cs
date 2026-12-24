@@ -23,6 +23,7 @@ namespace BladeCombo
             public Vector3? launch;           // velocity to apply on the next physics step
             public float bounceAt;            // lightning: earliest time to bounce towards the player (0 = none)
             public Vector3 bounceTo;
+            public bool wasDown;               // lightning hit an enemy already on the ground
         }
 
         readonly Dictionary<Creature, State> states = new Dictionary<Creature, State>();
@@ -111,10 +112,7 @@ namespace BladeCombo
             }
             else if (high < DownHeight)
             {
-                if (!Config.Bounce) return;
-                Destabilize(c);
-                Bounce(s, now);
-                Vfx.Slam(floor);
+                return; // already on the ground: no slam or bounce from a hit
             }
             else if (dir == Dir.Up && Config.Juggle && count >= Config.KnockdownAtHit)
             {
@@ -180,11 +178,12 @@ namespace BladeCombo
         {
             State s = Get(c);
             Destabilize(c);
-            s.launch = Vector3.down * SpikeSpeed;
+            s.wasDown = Heights(c, out _, out float high) && high < DownHeight;
+            s.launch = s.wasDown ? (Vector3?)null : Vector3.down * SpikeSpeed;
             s.hangStart = s.hangEnd = 0f;
             s.armedUntil = 0f;
             s.bounceTo = target;
-            s.bounceAt = Time.time + 0.3f;
+            s.bounceAt = s.wasDown ? Time.time : Time.time + 0.3f;
         }
 
         // Arcs the enemy to just in front of the player.
@@ -228,11 +227,11 @@ namespace BladeCombo
                 if (s.bounceAt > 0f && now >= s.bounceAt && !s.launch.HasValue)
                 {
                     bool found = Heights(c, out float height, out _);
-                    if ((found && height < 0.35f) || now >= s.bounceAt + 1f)
+                    if (s.wasDown || (found && height < 0.35f) || now >= s.bounceAt + 1f)
                     {
                         Debug.Log("[BladeCombo] lightning bounce");
                         BounceToward(c, s);
-                        if (found) Vfx.Slam(floor);
+                        if (found && !s.wasDown) Vfx.Slam(floor);
                     }
                 }
 
