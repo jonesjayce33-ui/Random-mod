@@ -10,7 +10,7 @@ namespace BladeCombo
     {
         readonly Dictionary<Creature, Creature.DamageEvent> hooked = new Dictionary<Creature, Creature.DamageEvent>();
         readonly Dictionary<Creature, float> lastHit = new Dictionary<Creature, float>();
-        struct Queued { public Creature target; public CollisionInstance hit; public Vector3 point; }
+        struct Queued { public Creature target; public Vector3 point; public Limb limb; public Dir dir; }
         readonly List<Queued> queue = new List<Queued>();
 
         readonly ComboEngine engine = new ComboEngine();
@@ -78,7 +78,8 @@ namespace BladeCombo
             if (target == null || !target.loaded) return;
             float now = Time.unscaledTime;
             if (lastHit.TryGetValue(target, out float previous) && now - previous < 0.25f) return;
-            if (!attacks.Identify(q.hit, q.point, out Limb limb, out Dir dir)) return;
+            Limb limb = q.limb;
+            Dir dir = q.dir;
             if (!Config.WeaponsCount && (limb == Limb.LeftWeapon || limb == Limb.RightWeapon)) return;
             lastHit[target] = now;
 
@@ -164,7 +165,10 @@ namespace BladeCombo
                 if (hit.impactVelocity.magnitude < 1f) return;
                 // Getting hit breaks the combo.
                 if (target.isPlayer) { engine.Reset(); return; }
-                if (queue.Count < 8) queue.Add(new Queued { target = target, hit = hit, point = hit.contactPoint });
+                // Read the hit now: the game may reuse this object later.
+                Vector3 point = hit.contactPoint;
+                if (queue.Count < 8 && attacks.Identify(hit, point, out Limb limb, out Dir dir))
+                    queue.Add(new Queued { target = target, point = point, limb = limb, dir = dir });
             }
             catch (Exception e) { Debug.LogException(e); }
         }

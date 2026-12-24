@@ -67,6 +67,7 @@ namespace BladeCombo
         {
             limb = Limb.RightHand;
             dir = Dir.Forward;
+            if (owner == null) return false;
             int index = -1;
             bool weapon = false;
 
