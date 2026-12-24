@@ -3,7 +3,7 @@ using UnityEngine;
 namespace BladeCombo
 {
     // All effects are drawn in code with lights and lines, so no asset bundle or font is needed.
-    public static class Vfx
+    public static partial class Vfx
     {
         static Material material;
 

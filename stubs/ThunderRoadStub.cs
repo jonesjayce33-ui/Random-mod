@@ -4,6 +4,7 @@ using UnityEngine;
 
 namespace ThunderRoad
 {
+    public enum Side { Right = 0, Left = 1 }
     public enum EventTime { OnStart = 0, OnEnd = 1 }
     public class ThunderBehaviour : MonoBehaviour { }
     public abstract class ThunderEntity : ThunderBehaviour { }
@@ -27,8 +28,14 @@ namespace ThunderRoad
         public RagdollHand handRight;
         public delegate void DamageEvent(CollisionInstance collisionInstance, EventTime eventTime);
         public event DamageEvent OnDamageEvent;
+        public void Damage(float amount) { }
     }
     public class Player : ThunderBehaviour { public static Player local; public Creature creature; }
+    public class PlayerControl : ThunderBehaviour
+    {
+        public class Hand { public bool gripPressed, usePressed; public void HapticShort(float intensity, bool oneFrameCooldown = false) { } }
+        public static Hand GetHand(Side side) => null;
+    }
     public abstract class ThunderScript
     {
         public virtual void ScriptEnable() { }

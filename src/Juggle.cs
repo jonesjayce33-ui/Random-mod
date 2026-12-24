@@ -92,6 +92,7 @@ namespace BladeCombo
             {
                 Destabilize(c);
                 Bounce(Get(c), now); // hit while lying on the ground
+                Vfx.Slam(floor);
                 Vfx.Burst(point, Color.white, 2);
             }
             else
@@ -103,6 +104,17 @@ namespace BladeCombo
                 if (downward) s.armedUntil = now + 2f; // knocked down from standing
                 s.launch = away.normalized * ShoveSpeed + (downward ? Vector3.down * 3f : Vector3.up * 1.5f);
             }
+        }
+
+        // Throws an enemy up to hang, like an uppercut.
+        public void Launch(Creature c)
+        {
+            State s = Get(c);
+            Destabilize(c);
+            s.launch = Vector3.up * LaunchSpeed;
+            s.armedUntil = 0f;
+            s.hangStart = Time.time + LaunchSpeed / 9.81f;
+            s.hangEnd = s.hangStart + HangTime;
         }
 
         public void FixedUpdate()
@@ -152,6 +164,7 @@ namespace BladeCombo
                 {
                     s.nextAction = now + 0.4f;
                     Bounce(s, now);
+                    Vfx.Slam(floor);
                 }
                 else if (now >= s.hangStart && now < s.hangEnd)
                 {
@@ -210,6 +223,8 @@ namespace BladeCombo
             }
         }
 
+        static Vector3 floor; // under the last creature measured
+
         // Height of the lowest and highest body parts above the floor.
         static bool Heights(Creature c, out float low, out float high)
         {
@@ -231,6 +246,7 @@ namespace BladeCombo
                     ground = Mathf.Max(ground, hit.point.y);
             if (ground == float.MinValue) return false;
 
+            floor = new Vector3(lowest.x, ground, lowest.z);
             low = min - ground;
             high = max - ground;
             return true;

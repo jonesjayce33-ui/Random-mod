@@ -13,15 +13,12 @@ namespace BladeCombo
         const float Reach = 2.5f;    // hits farther from you are not counted as yours
         const float Gap = 0.25f;     // stops one swing counting twice
 
-        static readonly Color[] Colors =
-        {
-            Color.white, new Color(0.2f, 0.8f, 1f), new Color(0.7f, 0.3f, 1f),
-            new Color(1f, 0.45f, 0.05f), new Color(1f, 0.05f, 0.05f)
-        };
-
         readonly Dictionary<Creature, Creature.DamageEvent> hooked = new Dictionary<Creature, Creature.DamageEvent>();
         readonly Dictionary<Creature, float> lastHit = new Dictionary<Creature, float>();
         readonly Juggle juggle = new Juggle();
+        readonly Lightning lightning = new Lightning();
+        readonly Aura rightAura = new Aura(), leftAura = new Aura();
+        bool abilityBroken;
         int count;
         float comboTime, nextScan;
         bool broken, juggleBroken;
@@ -42,6 +39,11 @@ namespace BladeCombo
         public override void ScriptUpdate()
         {
             base.ScriptUpdate();
+            if (!abilityBroken)
+            {
+                try { UpdateHands(); }
+                catch (Exception e) { abilityBroken = true; Debug.LogException(e); }
+            }
             if (broken || Time.unscaledTime < nextScan) return;
             nextScan = Time.unscaledTime + 0.5f;
             try { Scan(); }
@@ -54,6 +56,16 @@ namespace BladeCombo
             if (juggleBroken) return;
             try { juggle.FixedUpdate(); }
             catch (Exception e) { juggleBroken = true; Debug.LogException(e); }
+        }
+
+        void UpdateHands()
+        {
+            Creature player = Player.local != null ? Player.local.creature : null;
+            if (player == null || !player.loaded) return;
+            if (Time.unscaledTime - comboTime > Window) count = 0;
+            rightAura.Show(player.handRight != null ? player.handRight.transform : null, count);
+            leftAura.Show(player.handLeft != null ? player.handLeft.transform : null, count);
+            lightning.Update(player, juggle);
         }
 
         // Listens to every creature, including the player, as they appear.
@@ -88,6 +100,8 @@ namespace BladeCombo
             hooked.Clear();
             lastHit.Clear();
             juggle.Clear();
+            rightAura.Destroy();
+            leftAura.Destroy();
             count = 0;
         }
 
@@ -117,9 +131,9 @@ namespace BladeCombo
                 comboTime = now;
 
                 if (count < 2) return;
-                int tier = Mathf.Min(count / 3 + 1, Colors.Length - 1);
-                Vfx.Burst(hit.contactPoint, Colors[tier], tier);
-                Vfx.Number(hit.contactPoint, count, Colors[tier], tier);
+                int tier = Mathf.Min(count / 3 + 1, 4);
+                Vfx.Burst(hit.contactPoint, Vfx.ComboColor(count), tier);
+                Vfx.Number(hit.contactPoint, count, Vfx.ComboColor(count), tier);
             }
             catch (Exception e) { Debug.LogException(e); }
         }
