@@ -12,6 +12,8 @@ Download `BladeCombo-mod.zip` from Releases. Unzip and copy the `BladeCombo` fol
 - Hit it with a downward swing to spike it. It bounces off the ground and floats about a second.
 - Hit an enemy lying on the ground to bounce it.
 - Slam an enemy with telekinesis to bounce it.
+- Uppercut an enemy to launch it about 2 m up, where it hangs for 3 seconds.
+- Other hits shove standing enemies back.
 - Any hard hit on an enemy within 2.5 m of you counts.
 
 No game files are needed to build: `stubs/` holds compile-time declarations. GitHub Actions builds on every push.

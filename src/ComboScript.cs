@@ -102,12 +102,15 @@ namespace BladeCombo
                 if (target.isPlayer) { count = 0; return; }
 
                 Creature player = Player.local != null ? Player.local.creature : null;
-                if (player == null || (hit.contactPoint - player.transform.position).magnitude > Reach) return;
+                if (player == null) return;
+                Vector3 offset = hit.contactPoint - player.transform.position;
+                offset.y = 0f; // launched enemies are high up, so only count distance along the floor
+                if (offset.magnitude > Reach) return;
 
                 float now = Time.unscaledTime;
                 if (lastHit.TryGetValue(target, out float previous) && now - previous < Gap) return;
                 lastHit[target] = now;
-                try { juggle.Hit(target, player); }
+                try { juggle.Hit(target, player, hit.contactPoint); }
                 catch (Exception e) { Debug.LogException(e); }
                 count = now - comboTime <= Window ? count + 1 : 1;
                 comboTime = now;

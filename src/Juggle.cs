@@ -11,7 +11,9 @@ namespace BladeCombo
         const float BounceHang = 1.2f;  // extra float at the top of a bounce
         const float BounceSpeed = 4.8f; // upward, about 1.2 m high
         const float SpikeSpeed = 7f;
-        const float HandDownSpeed = 2f; // how fast your hand must move down to count as a slam
+        const float SwingSpeed = 1.8f;  // how fast your hand must move up or down to count
+        const float LaunchSpeed = 6.5f; // uppercut, about 2 m high
+        const float ShoveSpeed = 3.5f;  // knockback from other hits
         const float SlamFall = 3f;      // fall speed needed to bounce
         const float AirHeight = 0.5f, GroundHeight = 0.25f, DownHeight = 0.8f;
 
@@ -33,11 +35,26 @@ namespace BladeCombo
 
         public void Clear() { states.Clear(); }
 
-        public void Hit(Creature c, Creature player)
+        public void Hit(Creature c, Creature player, Vector3 point)
         {
             if (c.ragdoll == null || !Heights(c, out float low, out float high)) return;
             float now = Time.time;
-            bool downward = MovingDown(player.handLeft) || MovingDown(player.handRight);
+            float swing = SwingY(player, point);
+            bool downward = swing < -SwingSpeed;
+
+            if (swing > SwingSpeed)
+            {
+                // Uppercut: launch, then hang at the top like an airborne hit.
+                State s = Get(c);
+                Destabilize(c);
+                s.launch = Vector3.up * LaunchSpeed;
+                s.armedUntil = 0f;
+                s.hangStart = now + LaunchSpeed / 9.81f;
+                s.hangEnd = s.hangStart + HangTime;
+                Vfx.Burst(point, new Color(1f, 0.8f, 0.2f), 4);
+                return;
+            }
+
 
             if (low > AirHeight)
             {
@@ -61,10 +78,16 @@ namespace BladeCombo
             {
                 Destabilize(c);
                 Bounce(Get(c), now); // hit while lying on the ground
+                Vfx.Burst(point, Color.white, 2);
             }
-            else if (downward)
+            else
             {
-                Get(c).armedUntil = now + 2f; // knocked down from standing
+                State s = Get(c);
+                Destabilize(c);
+                Vector3 away = c.ragdoll.transform.position - player.transform.position;
+                away.y = 0f;
+                if (downward) s.armedUntil = now + 2f; // knocked down from standing
+                s.launch = away.normalized * ShoveSpeed + (downward ? Vector3.down * 3f : Vector3.up * 1.5f);
             }
         }
 
@@ -129,10 +152,18 @@ namespace BladeCombo
             if (!c.isKilled) c.ragdoll.SetState(Ragdoll.State.Destabilized);
         }
 
-        static bool MovingDown(RagdollHand hand)
+        // Vertical speed of whichever hand is closer to the hit.
+        static float SwingY(Creature player, Vector3 point)
         {
-            Rigidbody body = hand != null && hand.physicBody != null ? hand.physicBody.rigidBody : null;
-            return body != null && body.velocity.y < -HandDownSpeed;
+            float best = float.MaxValue, speed = 0f;
+            foreach (RagdollHand hand in new[] { player.handLeft, player.handRight })
+            {
+                Rigidbody body = hand != null && hand.physicBody != null ? hand.physicBody.rigidBody : null;
+                if (body == null) continue;
+                float distance = (hand.transform.position - point).sqrMagnitude;
+                if (distance < best) { best = distance; speed = body.velocity.y; }
+            }
+            return speed;
         }
 
         static IEnumerable<Rigidbody> Bodies(Creature c)
