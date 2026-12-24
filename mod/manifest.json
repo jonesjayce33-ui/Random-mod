@@ -1,7 +1,7 @@
 {
   "Name": "BladeCombo",
-  "Description": "Chain hits for combo ranks with shockwaves, sparks and light flashes.",
+  "Description": "Punch and kick combos with stagger, juggling, finishers and hit effects.",
   "Author": "jonesjayce33-ui",
-  "ModVersion": "1.0.0",
+  "ModVersion": "2.0.0",
   "GameVersion": "1.0.0.0"
 }

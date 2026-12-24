@@ -1,30 +1,57 @@
-# BladeCombo settings. Change the value after = and save.
+# BladeCombo settings. Change the value after = and save. Re-read every 5 seconds.
+# Numbers can be 0 to 100. Keep comments on their own lines.
 
-# Easy, Normal or Hard
+# --- Combos ---
+# Easy, Normal or Hard. Easy: 1.5x time, repeats count. Normal: repeats add nothing. Hard: 0.7x time, repeating resets
 Difficulty=Normal
-# Seconds to land the next hit (Easy makes it longer, Hard shorter)
+# Seconds to land the next hit, before the difficulty multiplier
 ComboWindow=3
-
-# Turn features on or off (true or false)
-Knockdown=true
-Stagger=true
-Juggle=true
-Bounce=true
 Finishers=true
+# Weapon hits count toward combos
 WeaponsCount=true
-ComboNumber=true
-Sparks=true
-ScreenFlash=true
-ScreenShake=true
-Haptics=true
-HandAura=true
-Lightning=true
 
-# Strength (speeds are in metres per second)
-LaunchStrength=6.5
-HangTime=3
+# --- Stagger and knockback ---
+Stagger=true
+# Seconds the enemy's animation stays slowed after a hit
+StaggerTime=0.45
+Knockdown=true
+# Combo hit that starts knocking enemies down (1 = every hit)
+KnockdownAtHit=3
+# Extra seconds a downed enemy cannot get up (0 = off)
+RecoveryDelay=1.5
 Knockback=3.5
 FinisherKnockback=9
 FinisherDamage=15
-LightningDamage=30
+
+# --- Juggling ---
+Juggle=true
+Bounce=true
+# Speeds are in metres per second
+LaunchStrength=6.5
+BounceStrength=4.8
+# Seconds an airborne enemy floats after a hit
+HangTime=3
+
+# --- Feedback ---
+ComboNumber=true
+Sparks=true
+# 0.5 = half as many sparks, 2 = double
+SparkAmount=1
+# auto, or a colour such as #FF8800
+SparkColor=auto
+FinisherColor=auto
 EffectSize=1
+# Real-time glow. Looks better but costs frame rate on Quest
+EffectLights=false
+ImpactSound=true
+ScreenFlash=true
+# Shakes the flash frame; your view itself never moves
+ScreenShake=true
+Haptics=true
+# 0 to 1
+HapticStrength=1
+HandAura=true
+
+# --- Lightning ---
+Lightning=true
+LightningDamage=30
