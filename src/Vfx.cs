@@ -1,9 +1,8 @@
-using TMPro;
 using UnityEngine;
 
 namespace BladeCombo
 {
-    // All effects are generated in code, so no asset bundle is needed.
+    // All effects are drawn in code with lights and lines, so no asset bundle or font is needed.
     public static class Vfx
     {
         static Material material;
@@ -11,68 +10,76 @@ namespace BladeCombo
         static Material Mat()
         {
             if (material != null) return material;
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit")
-                ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                ?? Shader.Find("Sprites/Default");
+            Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
             if (shader != null) material = new Material(shader);
+            Debug.Log("[BladeCombo] shader: " + (shader != null ? shader.name : "none"));
             return material;
+        }
+
+        public static LineRenderer Line(Transform parent, Color color, float width, int points)
+        {
+            var child = new GameObject("Line");
+            child.transform.SetParent(parent, false);
+            var line = child.AddComponent<LineRenderer>();
+            line.useWorldSpace = false;
+            line.positionCount = points;
+            line.widthMultiplier = width;
+            if (Mat() != null) line.material = material;
+            line.startColor = line.endColor = color;
+            return line;
         }
 
         public static void Burst(Vector3 point, Color color, int tier)
         {
-            GameObject root = new GameObject("BladeComboBurst");
+            var root = new GameObject("BladeComboBurst");
             root.transform.position = point;
-            BurstAnim anim = root.AddComponent<BurstAnim>();
+            var anim = root.AddComponent<BurstAnim>();
             anim.tier = tier;
-
             anim.flash = root.AddComponent<Light>();
             anim.flash.type = LightType.Point;
             anim.flash.color = color;
             anim.flash.range = 1f + tier * 0.6f;
 
-            Material mat = Mat();
-            if (mat == null) return; // light flash only
-
-            anim.ring = Line(root, mat, color, 33);
+            anim.ring = Line(root.transform, color, 0f, 32);
             anim.ring.loop = true;
-
             anim.sparks = new LineRenderer[tier * 6];
             anim.directions = new Vector3[anim.sparks.Length];
             for (int i = 0; i < anim.sparks.Length; i++)
             {
-                anim.sparks[i] = Line(root, mat, color, 2);
+                anim.sparks[i] = Line(root.transform, color, 0f, 2);
                 anim.directions[i] = Random.onUnitSphere;
             }
         }
 
-        static LineRenderer Line(GameObject root, Material mat, Color color, int points)
+        // Seven-segment digits: top, upper right, lower right, bottom, lower left, upper left, middle.
+        static readonly string[] Digits = { "1111110", "0110000", "1101101", "1111001", "0110011", "1011011", "1011111", "1110000", "1111111", "1111011" };
+        static readonly Vector2[] Corners =
         {
-            GameObject child = new GameObject("line");
-            child.transform.SetParent(root.transform, false);
-            LineRenderer line = child.AddComponent<LineRenderer>();
-            line.sharedMaterial = mat;
-            line.positionCount = points;
-            line.useWorldSpace = false;
-            MaterialPropertyBlock block = new MaterialPropertyBlock();
-            block.SetColor("_BaseColor", color);
-            block.SetColor("_Color", color);
-            line.SetPropertyBlock(block);
-            line.startColor = line.endColor = color;
-            line.widthMultiplier = 0f;
-            return line;
-        }
+            new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, .5f), new Vector2(1, 0),
+            new Vector2(0, 0), new Vector2(0, .5f)
+        };
+        static readonly int[,] Segments = { {0,1}, {1,2}, {2,3}, {3,4}, {4,5}, {5,0}, {5,2} };
 
-        public static void Label(Vector3 point, string text, Color color, int tier)
+        public static void Number(Vector3 point, int number, Color color, int tier)
         {
-            GameObject go = new GameObject("BladeComboLabel");
-            go.transform.position = point + Vector3.up * 0.25f;
-            TextMeshPro label = go.AddComponent<TextMeshPro>();
-            label.text = text;
-            label.color = color;
-            label.fontSize = 1f + tier * 0.25f;
-            label.alignment = TextAlignmentOptions.Center;
-            label.rectTransform.sizeDelta = new Vector2(3f, 0.5f);
-            go.AddComponent<LabelAnim>();
+            var root = new GameObject("BladeComboNumber");
+            root.transform.position = point + Vector3.up * 0.25f;
+            root.AddComponent<NumberAnim>();
+
+            string text = number.ToString();
+            float height = 0.09f + tier * 0.02f, width = height * 0.55f, step = width * 1.4f;
+            float left = -(text.Length * step - (step - width)) * 0.5f;
+            for (int d = 0; d < text.Length; d++)
+                for (int s = 0; s < 7; s++)
+                {
+                    if (Digits[text[d] - '0'][s] != '1') continue;
+                    var line = Line(root.transform, color, height * 0.1f, 2);
+                    for (int end = 0; end < 2; end++)
+                    {
+                        Vector2 corner = Corners[Segments[s, end]];
+                        line.SetPosition(end, new Vector3(left + d * step + corner.x * width, corner.y * height, 0f));
+                    }
+                }
         }
     }
 
@@ -93,7 +100,6 @@ namespace BladeCombo
             if (t >= 1f) { Destroy(gameObject); return; }
             float fade = 1f - t;
             flash.intensity = fade * (1.5f + tier);
-            if (ring == null) return;
 
             Camera cam = Camera.main;
             if (cam != null) transform.rotation = Quaternion.LookRotation(transform.position - cam.transform.position);
@@ -114,7 +120,7 @@ namespace BladeCombo
         }
     }
 
-    public class LabelAnim : MonoBehaviour
+    public class NumberAnim : MonoBehaviour
     {
         float age;
 

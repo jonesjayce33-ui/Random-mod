@@ -1,6 +1,6 @@
 using System;
+using System.Collections.Generic;
 using ThunderRoad;
-using TMPro;
 using UnityEngine;
 
 namespace BladeCombo
@@ -8,98 +8,104 @@ namespace BladeCombo
     // Chain hits to build a combo. Higher tiers give bigger, hotter effects.
     public class ComboScript : ThunderScript
     {
-        [ModOption(name = "Combo enabled", category = "Combo", order = 0)]
-        public static bool Enabled = true;
+        const float Window = 3f;     // seconds to land the next hit
+        const float MinSpeed = 1.5f; // ignore light touches
+        const float Reach = 2.5f;    // hits farther from you are not counted as yours
+        const float Gap = 0.25f;     // stops one swing counting twice
 
-        [ModOption(name = "Visual effects", category = "Combo", order = 1)]
-        public static bool Effects = true;
-
-        const float Window = 3f;        // seconds to land the next hit
-        const float MinDamage = 1f;     // ignore light touches
-        const float PerTargetGap = 0.25f; // stops one swing counting twice
-
-        static readonly string[] Ranks = { "", "NICE", "BRUTAL", "SAVAGE", "UNSTOPPABLE" };
         static readonly Color[] Colors =
         {
             Color.white, new Color(0.2f, 0.8f, 1f), new Color(0.7f, 0.3f, 1f),
             new Color(1f, 0.45f, 0.05f), new Color(1f, 0.05f, 0.05f)
         };
 
+        readonly Dictionary<Creature, Creature.DamageEvent> hooked = new Dictionary<Creature, Creature.DamageEvent>();
+        readonly Dictionary<Creature, float> lastHit = new Dictionary<Creature, float>();
         int count;
-        float lastHit;
-        int lastTarget;
+        float comboTime, nextScan;
+        bool broken;
 
         public override void ScriptEnable()
         {
             base.ScriptEnable();
-            EventManager.onCreatureHit += OnHit;
-            EventManager.onLevelLoad += OnLevelLoad;
+            Debug.Log("[BladeCombo] loaded");
         }
 
         public override void ScriptDisable()
         {
-            EventManager.onCreatureHit -= OnHit;
-            EventManager.onLevelLoad -= OnLevelLoad;
-            count = 0;
+            try { Unhook(); }
+            catch (Exception e) { Debug.LogException(e); }
             base.ScriptDisable();
         }
 
-        void OnLevelLoad(LevelData level, LevelData.Mode mode, EventTime time)
+        public override void ScriptUpdate()
         {
+            base.ScriptUpdate();
+            if (broken || Time.unscaledTime < nextScan) return;
+            nextScan = Time.unscaledTime + 0.5f;
+            try { Scan(); }
+            catch (Exception e) { broken = true; Debug.LogException(e); }
+        }
+
+        // Listens to every creature, including the player, as they appear.
+        void Scan()
+        {
+            if (Creature.allActive == null) return;
+            foreach (Creature creature in Creature.allActive)
+            {
+                if (creature == null || !creature.loaded || hooked.ContainsKey(creature)) continue;
+                Creature target = creature;
+                Creature.DamageEvent handler = (hit, time) => OnHit(target, hit, time);
+                creature.OnDamageEvent += handler;
+                hooked[creature] = handler;
+            }
+
+            // Forget creatures that despawned or were recycled.
+            var gone = new List<Creature>();
+            foreach (Creature creature in hooked.Keys)
+                if (creature == null || !Creature.allActive.Contains(creature)) gone.Add(creature);
+            foreach (Creature creature in gone)
+            {
+                if (creature != null) creature.OnDamageEvent -= hooked[creature];
+                hooked.Remove(creature);
+                lastHit.Remove(creature);
+            }
+        }
+
+        void Unhook()
+        {
+            foreach (var pair in hooked)
+                if (pair.Key != null) pair.Key.OnDamageEvent -= pair.Value;
+            hooked.Clear();
+            lastHit.Clear();
             count = 0;
         }
 
         void OnHit(Creature target, CollisionInstance hit, EventTime time)
         {
-            if (!Enabled || time != EventTime.OnEnd || target == null || hit == null) return;
+            if (time != EventTime.OnEnd || hit == null) return;
             try
             {
-                float damage = hit.damageStruct.damage;
-                if (damage < MinDamage) return;
+                if (hit.impactVelocity.magnitude < MinSpeed) return;
 
-                // Getting hurt breaks the combo.
+                // Getting hit breaks the combo.
                 if (target.isPlayer) { count = 0; return; }
-                if (!FromPlayer(hit)) return;
+
+                Creature player = Player.local != null ? Player.local.creature : null;
+                if (player == null || (hit.contactPoint - player.transform.position).magnitude > Reach) return;
 
                 float now = Time.unscaledTime;
-                int id = target.GetInstanceID();
-                if (id == lastTarget && now - lastHit < PerTargetGap) return;
-                count = now - lastHit <= Window ? count + 1 : 1;
-                lastHit = now;
-                lastTarget = id;
+                if (lastHit.TryGetValue(target, out float previous) && now - previous < Gap) return;
+                lastHit[target] = now;
+                count = now - comboTime <= Window ? count + 1 : 1;
+                comboTime = now;
 
-                if (Effects && count >= 2)
-                {
-                    int tier = Mathf.Min(count / 3 + 1, Colors.Length - 1);
-                    Vfx.Burst(hit.contactPoint, Colors[tier], tier);
-                    Vfx.Label(hit.contactPoint, "x" + count + "  " + Ranks[tier], Colors[tier], tier);
-                }
+                if (count < 2) return;
+                int tier = Mathf.Min(count / 3 + 1, Colors.Length - 1);
+                Vfx.Burst(hit.contactPoint, Colors[tier], tier);
+                Vfx.Number(hit.contactPoint, count, Colors[tier], tier);
             }
-            catch (Exception e)
-            {
-                Debug.LogWarning("[BladeCombo] " + e);
-            }
-        }
-
-        static bool FromPlayer(CollisionInstance hit)
-        {
-            CollisionHandler handler = hit.damageStruct.damager != null
-                ? hit.damageStruct.damager.collisionHandler : null;
-            if (handler == null && hit.sourceColliderGroup != null)
-                handler = hit.sourceColliderGroup.collisionHandler;
-
-            if (handler != null && handler.item != null)
-            {
-                RagdollHand hand = handler.item.lastHandler; // held or thrown
-                return hand != null && hand.creature != null && hand.creature.isPlayer;
-            }
-            if (handler != null && handler.ragdollPart != null) // fists and kicks
-            {
-                Creature owner = handler.ragdollPart.ragdoll.creature;
-                return owner != null && owner.isPlayer;
-            }
-            return hit.casterHand != null && hit.casterHand.mana != null
-                && hit.casterHand.mana.creature.isPlayer;
+            catch (Exception e) { Debug.LogException(e); }
         }
     }
 }

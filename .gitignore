@@ -1,4 +1,5 @@
-refs/
-obj/
 bin/
+obj/
+out/
+dist/
 *.dll
