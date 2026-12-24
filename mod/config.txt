@@ -33,7 +33,7 @@ BounceStrength=4.8
 HangTime=3
 
 # --- Feedback ---
-ComboNumber=true
+ComboNumber=false
 Sparks=true
 # 0.5 = half as many sparks, 2 = double
 SparkAmount=1
@@ -50,7 +50,7 @@ ScreenShake=true
 Haptics=true
 # 0 to 1
 HapticStrength=1
-HandAura=true
+HandAura=false
 
 # --- Lightning ---
 Lightning=true
