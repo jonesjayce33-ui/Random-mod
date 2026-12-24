@@ -10,7 +10,7 @@ namespace BladeCombo
     {
         readonly Dictionary<Creature, Creature.DamageEvent> hooked = new Dictionary<Creature, Creature.DamageEvent>();
         readonly Dictionary<Creature, float> lastHit = new Dictionary<Creature, float>();
-        struct Queued { public Creature target; public Vector3 point; public Limb limb; public Dir dir; }
+        struct Queued { public Creature target; public Vector3 point; public Limb limb; public Dir dir; public Vector3 swing; }
         readonly List<Queued> queue = new List<Queued>();
 
         readonly ComboEngine engine = new ComboEngine();
@@ -19,13 +19,16 @@ namespace BladeCombo
         readonly Lightning lightning = new Lightning();
         readonly Aura rightAura = new Aura(), leftAura = new Aura();
         float nextScan, nextConfig;
+        readonly List<Creature> gone = new List<Creature>();
         bool scanBroken, handsBroken, physicsBroken;
 
         public override void ScriptEnable()
         {
             base.ScriptEnable();
             Config.Load();
-            Debug.Log("[BladeCombo] loaded");
+            Debug.Log("[BladeCombo] 2.0.0 loaded");
+            try { Api.Check(); }
+            catch (Exception e) { Debug.LogException(e); }
         }
 
         public override void ScriptDisable()
@@ -89,7 +92,7 @@ namespace BladeCombo
             if (!Config.Finishers) finisher = Finisher.None;
             int count = engine.Count;
 
-            combat.Hit(target, player, dir, finisher);
+            combat.Hit(target, player, dir, q.swing, finisher, count, engine.Freshness);
             Feedback(q.point, limb, count, finisher);
         }
 
@@ -102,10 +105,13 @@ namespace BladeCombo
 
             bool big = finisher != Finisher.None;
             if (big && Config.ScreenFlash) Vfx.ViewFlash(color, Config.ScreenShake);
+            if (big && Config.ImpactSound) Vfx.Thud(point);
             if (!Config.Haptics) return;
+            float strength = Config.HapticStrength;
+            if (strength <= 0f) return;
             bool left = limb == Limb.LeftHand || limb == Limb.LeftFoot || limb == Limb.LeftWeapon;
-            PlayerControl.GetHand(left ? Side.Left : Side.Right)?.HapticShort(big ? 1f : Mathf.Min(0.3f + count * 0.07f, 0.8f));
-            if (big) PlayerControl.GetHand(left ? Side.Right : Side.Left)?.HapticShort(1f);
+            PlayerControl.GetHand(left ? Side.Left : Side.Right)?.HapticShort(Mathf.Min((big ? 1f : Mathf.Min(0.3f + count * 0.07f, 0.8f)) * strength, 1f));
+            if (big) PlayerControl.GetHand(left ? Side.Right : Side.Left)?.HapticShort(Mathf.Min(strength, 1f));
         }
 
         void UpdateHands()
@@ -133,7 +139,7 @@ namespace BladeCombo
             }
 
             // Forget creatures that despawned or were recycled.
-            var gone = new List<Creature>();
+            gone.Clear();
             foreach (Creature creature in hooked.Keys)
                 if (creature == null || !Creature.allActive.Contains(creature)) gone.Add(creature);
             foreach (Creature creature in gone)
@@ -159,7 +165,8 @@ namespace BladeCombo
 
         void OnHit(Creature target, CollisionInstance hit, EventTime time)
         {
-            if (time != EventTime.OnEnd || hit == null) return;
+            // Both phases are accepted so a killing blow still counts; Handle() drops the duplicate.
+            if (hit == null) return;
             try
             {
                 if (hit.impactVelocity.magnitude < 1f) return;
@@ -167,8 +174,8 @@ namespace BladeCombo
                 if (target.isPlayer) { engine.Reset(); return; }
                 // Read the hit now: the game may reuse this object later.
                 Vector3 point = hit.contactPoint;
-                if (queue.Count < 8 && attacks.Identify(hit, point, out Limb limb, out Dir dir))
-                    queue.Add(new Queued { target = target, point = point, limb = limb, dir = dir });
+                if (queue.Count < 8 && attacks.Identify(hit, point, out Limb limb, out Dir dir, out Vector3 swing))
+                    queue.Add(new Queued { target = target, point = point, limb = limb, dir = dir, swing = swing });
             }
             catch (Exception e) { Debug.LogException(e); }
         }

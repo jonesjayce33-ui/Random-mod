@@ -9,6 +9,9 @@ namespace BladeCombo
     public static class Config
     {
         public static float ComboWindow, LaunchStrength, HangTime, Knockback, FinisherKnockback, FinisherDamage, EffectSize, LightningDamage;
+        public static float KnockdownAtHit, RecoveryDelay, StaggerTime, BounceStrength, HapticStrength, SparkAmount;
+        public static bool EffectLights, ImpactSound;
+        public static string SparkColor, FinisherColor;
         public static Difficulty Difficulty;
         public static bool Knockdown, Stagger, Juggle, Bounce, Finishers, WeaponsCount, ComboNumber, Sparks, ScreenFlash, ScreenShake, Haptics, HandAura, Lightning;
 
@@ -25,7 +28,9 @@ namespace BladeCombo
             ComboWindow = 3f; LaunchStrength = 6.5f; HangTime = 3f; Knockback = 3.5f; FinisherKnockback = 9f;
             FinisherDamage = 15f; EffectSize = 1f; LightningDamage = 30f; Difficulty = Difficulty.Normal;
             Knockdown = Stagger = Juggle = Bounce = Finishers = WeaponsCount = ComboNumber = Sparks = true;
-            ScreenFlash = ScreenShake = Haptics = HandAura = Lightning = true;
+            ScreenFlash = ScreenShake = Haptics = HandAura = Lightning = ImpactSound = true;
+            KnockdownAtHit = 3f; RecoveryDelay = 1.5f; StaggerTime = 0.45f; BounceStrength = 4.8f;
+            HapticStrength = 1f; SparkAmount = 1f; EffectLights = false; SparkColor = FinisherColor = "auto";
         }
 
         public static void Load()
@@ -64,6 +69,7 @@ namespace BladeCombo
             else if (field.FieldType == typeof(float) && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float f))
                 field.SetValue(null, Mathf.Clamp(f, 0f, 100f));
             else if (field.FieldType == typeof(Difficulty) && Enum.TryParse(value, true, out Difficulty d)) field.SetValue(null, d);
+            else if (field.FieldType == typeof(string)) field.SetValue(null, value);
             else Debug.LogWarning("[BladeCombo] bad value: " + text);
         }
     }

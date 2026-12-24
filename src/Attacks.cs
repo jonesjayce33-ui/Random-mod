@@ -63,8 +63,9 @@ namespace BladeCombo
         }
 
         // Returns false for hits that are not the player's (floor impacts, other enemies, magic).
-        public bool Identify(CollisionInstance hit, Vector3 point, out Limb limb, out Dir dir)
+        public bool Identify(CollisionInstance hit, Vector3 point, out Limb limb, out Dir dir, out Vector3 swing)
         {
+            swing = Vector3.zero;
             limb = Limb.RightHand;
             dir = Dir.Forward;
             if (owner == null) return false;
@@ -110,7 +111,8 @@ namespace BladeCombo
             }
 
             limb = weapon ? (index == 0 ? Limb.LeftWeapon : Limb.RightWeapon) : (Limb)index;
-            dir = Direction(Peak(index));
+            swing = Peak(index);
+            dir = Direction(swing);
             if (logged++ < 20) Debug.Log("[BladeCombo] hit: " + limb + " " + dir);
             return true;
         }

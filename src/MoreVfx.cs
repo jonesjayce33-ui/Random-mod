@@ -8,9 +8,42 @@ namespace BladeCombo
         // Blue, then purple, then red as the combo grows.
         public static Color ComboColor(int count)
         {
+            if (Hex(Config.SparkColor, out Color custom)) return custom;
             if (count >= 9) return new Color(1f, 0.08f, 0.08f);
             if (count >= 5) return new Color(0.7f, 0.2f, 1f);
             return new Color(0.2f, 0.65f, 1f);
+        }
+
+        // Reads #RRGGBB from the settings; "auto" or anything else keeps the built-in colours.
+        static bool Hex(string text, out Color color)
+        {
+            color = Color.white;
+            if (text == null || text.Length != 7 || text[0] != '#') return false;
+            if (!int.TryParse(text.Substring(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int v)) return false;
+            color = new Color((v >> 16 & 255) / 255f, (v >> 8 & 255) / 255f, (v & 255) / 255f);
+            return true;
+        }
+
+        static AudioClip thud;
+
+        // A deep impact sound for finishers, generated in code.
+        public static void Thud(Vector3 point)
+        {
+            if (thud == null)
+            {
+                const int rate = 22050;
+                var data = new float[rate * 2 / 5];
+                var random = new System.Random(3);
+                for (int i = 0; i < data.Length; i++)
+                {
+                    float t = i / (float)rate;
+                    float noise = (float)(random.NextDouble() * 2.0 - 1.0);
+                    data[i] = Mathf.Clamp(Mathf.Sin(t * 2f * Mathf.PI * (90f - t * 100f)) * Mathf.Exp(-t * 9f) + noise * 0.5f * Mathf.Exp(-t * 45f), -1f, 1f);
+                }
+                thud = AudioClip.Create("BladeComboThud", data.Length, 1, rate, false);
+                thud.SetData(data, 0);
+            }
+            AudioSource.PlayClipAtPoint(thud, point, 1f);
         }
 
         static Vector3[] Jagged(Vector3 from, Vector3 to, int points, float jitter)
@@ -56,8 +89,10 @@ namespace BladeCombo
                 : finisher == Finisher.Meteor ? new Color(1f, 0.35f, 0.05f)
                 : finisher == Finisher.Flurry ? new Color(0.3f, 1f, 0.9f)
                 : new Color(1f, 0.1f, 0.2f);
+            if (Hex(Config.FinisherColor, out Color custom)) color = custom;
             Burst(point, color, 6);
             Burst(point, Color.white, 3);
+            Burst(point, color, 2);
         }
 
         // A border of light at the edge of view. The camera itself is never moved, to avoid motion sickness.
@@ -84,7 +119,7 @@ namespace BladeCombo
             root.transform.position = floor + Vector3.up * 0.05f;
             var anim = root.AddComponent<SlamAnim>();
             var rock = new Color(0.45f, 0.38f, 0.32f);
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < 14; i++)
             {
                 float size = Random.Range(0.05f, 0.14f);
                 var line = Line(root.transform, rock * Random.Range(0.7f, 1.3f), size, 2);
@@ -183,14 +218,20 @@ namespace BladeCombo
             if (root == null)
             {
                 root = new GameObject("BladeComboAura");
-                glow = root.AddComponent<Light>();
-                glow.type = LightType.Point;
-                glow.range = 0.8f;
+                if (Config.EffectLights)
+                {
+                    glow = root.AddComponent<Light>();
+                    glow.type = LightType.Point;
+                    glow.range = 0.8f;
+                }
                 for (int i = 0; i < arcs.Length; i++) arcs[i] = Vfx.Line(root.transform, color, 0.008f, 5);
             }
             root.transform.position = hand.position;
-            glow.color = color;
-            glow.intensity = 2f;
+            if (glow != null)
+            {
+                glow.color = color;
+                glow.intensity = Config.EffectLights ? 2f : 0f;
+            }
             if (Time.time < nextFlicker) return;
             nextFlicker = Time.time + 0.06f;
             foreach (LineRenderer arc in arcs)

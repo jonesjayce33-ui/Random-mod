@@ -14,8 +14,16 @@ namespace BladeCombo
 
         object caster;
         string seen;
+        float nextCheck;
+        bool selected;
 
         public bool IsSelected(RagdollHand hand)
+        {
+            if (Time.time >= nextCheck) { nextCheck = Time.time + 0.25f; selected = Look(hand); }
+            return selected;
+        }
+
+        bool Look(RagdollHand hand)
         {
             try
             {

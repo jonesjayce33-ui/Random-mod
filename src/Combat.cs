@@ -7,7 +7,7 @@ namespace BladeCombo
     // What happens to an enemy after a hit: stagger, knockdown, juggle, bounce and finishers.
     public class Combat
     {
-        const float BounceHang = 1.2f, BounceSpeed = 4.8f, SpikeSpeed = 7f;
+        const float BounceHang = 1.2f, SpikeSpeed = 7f;
         const float SlamFall = 3f;      // fall speed needed to bounce
         const float AirHeight = 0.5f, GroundHeight = 0.25f, DownHeight = 0.8f;
 
@@ -18,6 +18,8 @@ namespace BladeCombo
             public float fall;                // recent peak fall speed
             public float nextAction;          // no new launch or bounce before this time
             public float nextStateChange;
+            public float holdUntil;           // no standing up before this time
+            public bool held;
             public Vector3? launch;           // velocity to apply on the next physics step
         }
 
@@ -29,22 +31,27 @@ namespace BladeCombo
             return s;
         }
 
-        public void Clear() { states.Clear(); Unstun(true); }
+        public void Clear()
+        {
+            foreach (var pair in states)
+                if (pair.Value.held) Api.HoldDown(pair.Key, this, false);
+            states.Clear();
+            Unstun(true);
+        }
 
         class Held { public Animator animator; public float speed, until; }
         readonly List<Held> held = new List<Held>();
 
-        // Brief hit stun: the enemy's animation almost stops for a moment.
+        // Brief hit stun: the enemy's animation almost stops, and each new hit extends it.
         void Stun(Creature c)
         {
-            if (!Config.Stagger) return;
-            foreach (Animator a in c.GetComponentsInChildren<Animator>())
-            {
-                Held h = held.Find(x => x.animator == a);
-                if (h == null) { h = new Held { animator = a, speed = a.speed }; held.Add(h); }
-                h.until = Time.time + 0.35f;
-                a.speed = h.speed * 0.15f;
-            }
+            Animator a = c.animator;
+            if (!Config.Stagger || a == null) return;
+            Held h = null;
+            for (int i = 0; i < held.Count; i++) if (held[i].animator == a) h = held[i];
+            if (h == null) { h = new Held { animator = a, speed = a.speed }; held.Add(h); }
+            h.until = Time.time + Config.StaggerTime;
+            a.speed = h.speed * 0.15f;
         }
 
         void Unstun(bool all)
@@ -62,7 +69,7 @@ namespace BladeCombo
             return c.ragdoll != null && Heights(c, out float low, out _) && low > AirHeight;
         }
 
-        public void Hit(Creature c, Creature player, Dir dir, Finisher finisher)
+        public void Hit(Creature c, Creature player, Dir dir, Vector3 swing, Finisher finisher, int count, float freshness)
         {
             if (c == null || !c.loaded || c.ragdoll == null || !Heights(c, out float low, out float high)) return;
             float now = Time.time;
@@ -74,8 +81,14 @@ namespace BladeCombo
             Vector3 away = c.ragdoll.transform.position - player.transform.position;
             away.y = 0f;
             away.Normalize();
+            // Sideways hits send the enemy the way you swung.
+            swing.y = 0f;
+            if (dir == Dir.Side) { swing.Normalize(); away = swing + away * 0.5f; away.Normalize(); }
 
             if (finisher != Finisher.None) { Finish(c, s, away, finisher); return; }
+
+            // Fresh moves and long combos hit harder.
+            float scale = Mathf.Lerp(0.6f, 1f, freshness) * Mathf.Min(1f + count * 0.03f, 1.3f);
 
             if (low > AirHeight)
             {
@@ -87,7 +100,7 @@ namespace BladeCombo
                     s.hangStart = now;
                     s.hangEnd = now + Config.HangTime;
                     s.armedUntil = 0f;
-                    s.launch = Vector3.up * 0.5f;
+                    s.launch = Vector3.up * 0.5f + away * 0.3f;
                 }
             }
             else if (high < DownHeight)
@@ -97,16 +110,20 @@ namespace BladeCombo
                 Bounce(s, now);
                 Vfx.Slam(floor);
             }
-            else if (dir == Dir.Up && Config.Juggle)
+            else if (dir == Dir.Up && Config.Juggle && count >= Config.KnockdownAtHit)
             {
                 Launch(c, Config.LaunchStrength);
                 Vfx.Burst(c.ragdoll.transform.position + Vector3.up, new Color(1f, 0.8f, 0.2f), 4);
             }
-            else if (Config.Knockdown)
+            else if (Config.Knockdown && count >= Config.KnockdownAtHit)
             {
                 Destabilize(c);
                 if (dir == Dir.Down) s.armedUntil = now + 2f;
-                s.launch = away * Config.Knockback + (dir == Dir.Down ? Vector3.down * 3f : Vector3.up * 1.5f);
+                s.launch = away * (Config.Knockback * scale) + (dir == Dir.Down ? Vector3.down * 3f : Vector3.up * 1.5f);
+            }
+            else if (Config.Stagger && !c.isKilled)
+            {
+                Api.Push(c, away, count >= 2 ? 2 : 1); // still standing: flinch so the chain continues
             }
         }
 
@@ -125,6 +142,8 @@ namespace BladeCombo
             s.armedUntil = 0f;
             if (finisher == Finisher.RisingDragon) Launch(c, Config.LaunchStrength * 1.4f);
             else if (finisher == Finisher.Meteor) { Spike(s); s.launch = Vector3.down * power + away; }
+            else if (finisher == Finisher.AxeKick) { Spike(s); s.launch = Vector3.down * power + away * 2f; }
+            else if (finisher == Finisher.Haymaker) s.launch = away * (power * 1.2f) + Vector3.up * 1f;
             else if (finisher == Finisher.CycloneKick) s.launch = away * power + Vector3.up * (power * 0.5f);
             else s.launch = away * power + Vector3.up * 2f;
 
@@ -144,6 +163,7 @@ namespace BladeCombo
             State s = Get(c);
             Destabilize(c);
             s.launch = Vector3.up * speed;
+            s.holdUntil = Mathf.Max(s.holdUntil, Time.time + speed / 9.81f + Config.HangTime + Config.RecoveryDelay);
             s.armedUntil = 0f;
             s.hangStart = Time.time + speed / 9.81f;
             s.hangEnd = s.hangStart + Config.HangTime;
@@ -165,12 +185,13 @@ namespace BladeCombo
                     s.hangEnd = 0f;
                 }
 
-            var gone = new List<Creature>();
+            gone.Clear();
             foreach (var pair in states)
             {
                 Creature c = pair.Key;
                 State s = pair.Value;
                 if (c == null || !Creature.allActive.Contains(c)) { gone.Add(c); continue; }
+                if (s.held && (c.isKilled || now >= s.holdUntil)) { Api.HoldDown(c, this, false); s.held = false; }
                 if (c.ragdoll == null || !c.loaded || c.ragdoll.isGrabbed) continue;
 
                 if (s.launch.HasValue)
@@ -197,14 +218,19 @@ namespace BladeCombo
                     Float(c);
                 }
             }
-            foreach (Creature c in gone) states.Remove(c);
+            foreach (Creature c in gone)
+            {
+                if (states[c].held) Api.HoldDown(c, this, false);
+                states.Remove(c);
+            }
         }
 
         static void Bounce(State s, float now)
         {
-            s.launch = Vector3.up * BounceSpeed;
+            float speed = Config.BounceStrength;
+            s.launch = Vector3.up * speed;
             s.armedUntil = 0f;
-            s.hangStart = now + BounceSpeed / 9.81f; // start floating at the top
+            s.hangStart = now + speed / 9.81f; // start floating at the top
             s.hangEnd = s.hangStart + BounceHang;
         }
 
@@ -212,18 +238,27 @@ namespace BladeCombo
         void Destabilize(Creature c)
         {
             State s = Get(c);
-            if (c.isKilled || Time.time < s.nextStateChange) return;
+            if (c.isKilled) return;
+            s.holdUntil = Mathf.Max(s.holdUntil, Time.time + Config.RecoveryDelay);
+            if (!s.held && Config.RecoveryDelay > 0f) s.held = Api.HoldDown(c, this, true);
+            if (Time.time < s.nextStateChange) return;
             s.nextStateChange = Time.time + 1f;
             c.ragdoll.SetState(Ragdoll.State.Destabilized);
         }
 
-        static IEnumerable<Rigidbody> Bodies(Creature c)
+        static readonly List<Rigidbody> bodies = new List<Rigidbody>(32);
+        static readonly RaycastHit[] hits = new RaycastHit[16];
+        readonly List<Creature> gone = new List<Creature>();
+
+        static List<Rigidbody> Bodies(Creature c)
         {
+            bodies.Clear();
             foreach (RagdollPart part in c.ragdoll.parts)
             {
                 Rigidbody body = part != null && part.physicBody != null ? part.physicBody.rigidBody : null;
-                if (body != null && !body.isKinematic) yield return body;
+                if (body != null && !body.isKinematic) bodies.Add(body);
             }
+            return bodies;
         }
 
         static void SetVelocity(Creature c, Vector3 velocity)
@@ -234,9 +269,9 @@ namespace BladeCombo
         static float VerticalSpeed(Creature c)
         {
             float sum = 0f;
-            int count = 0;
-            foreach (Rigidbody body in Bodies(c)) { sum += body.velocity.y; count++; }
-            return count > 0 ? sum / count : 0f;
+            var list = Bodies(c);
+            foreach (Rigidbody body in list) sum += body.velocity.y;
+            return list.Count > 0 ? sum / list.Count : 0f;
         }
 
         // Cancels gravity and slows drifting so the enemy stays put.
@@ -267,9 +302,13 @@ namespace BladeCombo
             if (min > max) return false;
 
             float ground = float.MinValue;
-            foreach (RaycastHit hit in Physics.RaycastAll(lowest + Vector3.up * 0.3f, Vector3.down, 30f))
+            int found = Physics.RaycastNonAlloc(lowest + Vector3.up * 0.3f, Vector3.down, hits, 30f);
+            for (int i = 0; i < found; i++)
+            {
+                RaycastHit hit = hits[i];
                 if (hit.collider != null && !hit.collider.isTrigger && hit.collider.attachedRigidbody == null && hit.normal.y > 0.5f)
                     ground = Mathf.Max(ground, hit.point.y);
+            }
             if (ground == float.MinValue) return false;
 
             floor = new Vector3(lowest.x, ground, lowest.z);

@@ -29,27 +29,26 @@ namespace BladeCombo
             return line;
         }
 
+        // Effects are built once and reused, so hits do not create garbage on the headset.
+        const int PoolSize = 4, MaxSparks = 36;
+        static readonly BurstAnim[] bursts = new BurstAnim[PoolSize];
+        static int nextBurst;
+
         public static void Burst(Vector3 point, Color color, int tier)
         {
-            var root = new GameObject("BladeComboBurst");
-            root.transform.position = point;
-            root.transform.localScale = Vector3.one * Mathf.Clamp(Config.EffectSize, 0.2f, 3f);
-            var anim = root.AddComponent<BurstAnim>();
-            anim.tier = tier;
-            anim.flash = root.AddComponent<Light>();
-            anim.flash.type = LightType.Point;
-            anim.flash.color = color;
-            anim.flash.range = (1f + tier * 0.6f) * Config.EffectSize;
-
-            anim.ring = Line(root.transform, color, 0f, 32);
-            anim.ring.loop = true;
-            anim.sparks = new LineRenderer[tier * 6];
-            anim.directions = new Vector3[anim.sparks.Length];
-            for (int i = 0; i < anim.sparks.Length; i++)
+            int i = nextBurst = (nextBurst + 1) % PoolSize;
+            BurstAnim anim = bursts[i];
+            if (anim == null) // first use, or destroyed by a level change
             {
-                anim.sparks[i] = Line(root.transform, color, 0f, 2);
-                anim.directions[i] = Random.onUnitSphere;
+                var root = new GameObject("BladeComboBurst");
+                anim = bursts[i] = root.AddComponent<BurstAnim>();
+                anim.ring = Line(root.transform, color, 0f, 32);
+                anim.ring.loop = true;
+                for (int s = 0; s < MaxSparks; s++) anim.sparks[s] = Line(root.transform, color, 0f, 2);
             }
+            anim.transform.position = point;
+            anim.transform.localScale = Vector3.one * Mathf.Clamp(Config.EffectSize, 0.2f, 3f);
+            anim.Play(color, tier, Mathf.Min(Mathf.RoundToInt(tier * 6 * Config.SparkAmount), MaxSparks));
         }
 
         // Seven-segment digits: top, upper right, lower right, bottom, lower left, upper left, middle.
@@ -61,46 +60,88 @@ namespace BladeCombo
         };
         static readonly int[,] Segments = { {0,1}, {1,2}, {2,3}, {3,4}, {4,5}, {5,0}, {5,2} };
 
+        static readonly NumberAnim[] numbers = new NumberAnim[PoolSize];
+        static int nextNumber;
+
         public static void Number(Vector3 point, int number, Color color, int tier)
         {
-            var root = new GameObject("BladeComboNumber");
-            root.transform.position = point + Vector3.up * 0.25f;
-            root.AddComponent<NumberAnim>();
+            int i = nextNumber = (nextNumber + 1) % PoolSize;
+            NumberAnim anim = numbers[i];
+            if (anim == null)
+            {
+                var root = new GameObject("BladeComboNumber");
+                anim = numbers[i] = root.AddComponent<NumberAnim>();
+                for (int s = 0; s < anim.lines.Length; s++) anim.lines[s] = Line(root.transform, color, 0f, 2);
+            }
+            anim.transform.position = point + Vector3.up * 0.25f;
 
-            string text = number.ToString();
+            string text = Mathf.Min(number, 999).ToString();
             float height = 0.09f + tier * 0.02f, width = height * 0.55f, step = width * 1.4f;
             float left = -(text.Length * step - (step - width)) * 0.5f;
+            int used = 0;
             for (int d = 0; d < text.Length; d++)
                 for (int s = 0; s < 7; s++)
                 {
                     if (Digits[text[d] - '0'][s] != '1') continue;
-                    var line = Line(root.transform, color, height * 0.1f, 2);
+                    var line = anim.lines[used++];
+                    line.widthMultiplier = height * 0.1f;
+                    line.startColor = line.endColor = color;
                     for (int end = 0; end < 2; end++)
                     {
                         Vector2 corner = Corners[Segments[s, end]];
                         line.SetPosition(end, new Vector3(left + d * step + corner.x * width, corner.y * height, 0f));
                     }
                 }
+            for (; used < anim.lines.Length; used++) anim.lines[used].widthMultiplier = 0f;
+            anim.Play();
         }
     }
 
     public class BurstAnim : MonoBehaviour
     {
         const float Life = 0.35f;
-        public int tier;
-        public Light flash;
         public LineRenderer ring;
-        public LineRenderer[] sparks;
-        public Vector3[] directions;
+        public readonly LineRenderer[] sparks = new LineRenderer[36];
+        readonly Vector3[] directions = new Vector3[36];
+        Light flash;
+        int tier, count;
         float age;
+
+        public void Play(Color color, int newTier, int newCount)
+        {
+            tier = newTier;
+            count = newCount;
+            age = 0f;
+            ring.startColor = ring.endColor = color;
+            ring.widthMultiplier = 0f;
+            for (int i = 0; i < sparks.Length; i++)
+            {
+                sparks[i].startColor = sparks[i].endColor = color;
+                sparks[i].widthMultiplier = 0f;
+                directions[i] = Random.onUnitSphere;
+            }
+            // Real-time lights are costly on Quest, so they are off unless asked for.
+            if (Config.EffectLights && flash == null)
+            {
+                flash = gameObject.AddComponent<Light>();
+                flash.type = LightType.Point;
+            }
+            if (flash != null)
+            {
+                flash.color = color;
+                flash.range = (1f + tier * 0.6f) * Config.EffectSize;
+                flash.intensity = 0f;
+            }
+            gameObject.SetActive(true);
+        }
 
         void Update()
         {
             age += Time.unscaledDeltaTime;
             float t = age / Life;
-            if (t >= 1f) { Destroy(gameObject); return; }
+            if (t >= 1f) { gameObject.SetActive(false); return; }
             float fade = 1f - t;
-            flash.intensity = fade * (1.5f + tier);
+            if (flash != null) flash.intensity = Config.EffectLights ? fade * (1.5f + tier) : 0f;
 
             Camera cam = Camera.main;
             if (cam != null) transform.rotation = Quaternion.LookRotation(transform.position - cam.transform.position);
@@ -112,7 +153,7 @@ namespace BladeCombo
                 float a = i * Mathf.PI * 2f / ring.positionCount;
                 ring.SetPosition(i, new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * radius);
             }
-            for (int i = 0; i < sparks.Length; i++)
+            for (int i = 0; i < count; i++)
             {
                 sparks[i].widthMultiplier = 0.012f * fade;
                 sparks[i].SetPosition(0, directions[i] * radius);
@@ -123,15 +164,23 @@ namespace BladeCombo
 
     public class NumberAnim : MonoBehaviour
     {
+        public readonly LineRenderer[] lines = new LineRenderer[21];
         float age;
+
+        public void Play() { age = 0f; Face(); gameObject.SetActive(true); }
+
+        void Face()
+        {
+            Camera cam = Camera.main;
+            if (cam != null) transform.rotation = Quaternion.LookRotation(transform.position - cam.transform.position);
+        }
 
         void Update()
         {
             age += Time.unscaledDeltaTime;
-            if (age >= 0.8f) { Destroy(gameObject); return; }
+            if (age >= 0.8f) { gameObject.SetActive(false); return; }
             transform.position += Vector3.up * (0.3f * Time.unscaledDeltaTime);
-            Camera cam = Camera.main;
-            if (cam != null) transform.rotation = Quaternion.LookRotation(transform.position - cam.transform.position);
+            Face();
         }
     }
 }
