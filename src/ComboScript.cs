@@ -27,8 +27,7 @@ namespace BladeCombo
             base.ScriptEnable();
             Config.Load();
             Debug.Log("[BladeCombo] 2.0.0 loaded");
-            try { Api.Check(); }
-            catch (Exception e) { Debug.LogException(e); }
+        
         }
 
         public override void ScriptDisable()
