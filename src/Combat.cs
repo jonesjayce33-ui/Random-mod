@@ -21,6 +21,8 @@ namespace BladeCombo
             public float holdUntil;           // no standing up before this time
             public bool held;
             public Vector3? launch;           // velocity to apply on the next physics step
+            public float bounceAt;            // lightning: earliest time to bounce towards the player (0 = none)
+            public Vector3 bounceTo;
         }
 
         readonly Dictionary<Creature, State> states = new Dictionary<Creature, State>();
@@ -74,7 +76,11 @@ namespace BladeCombo
             if (c == null || !c.loaded || c.ragdoll == null || !Heights(c, out float low, out float high)) return;
             float now = Time.time;
             State s = Get(c);
+            // A floating enemy stays up through any number of hits; only a downward hit slams them.
+            bool airborne = low > AirHeight || (now < s.hangEnd && low > GroundHeight);
+            if (airborne && Config.Juggle && dir != Dir.Down) finisher = Finisher.None;
             if (finisher == Finisher.None && s.nextAction > now) return;
+            s.bounceAt = 0f;
             s.nextAction = now + 0.25f;
             if (!c.isKilled) Stun(c);
 
@@ -85,12 +91,12 @@ namespace BladeCombo
             swing.y = 0f;
             if (dir == Dir.Side) { swing.Normalize(); away = swing + away * 0.5f; away.Normalize(); }
 
-            if (finisher != Finisher.None) { Finish(c, s, away, finisher); return; }
+            if (finisher != Finisher.None) { Debug.Log("[BladeCombo] finisher: " + finisher); Finish(c, s, away, finisher); return; }
 
             // Fresh moves and long combos hit harder.
             float scale = Mathf.Lerp(0.6f, 1f, freshness) * Mathf.Min(1f + count * 0.03f, 1.3f);
 
-            if (low > AirHeight)
+            if (airborne)
             {
                 if (!Config.Juggle) return;
                 Destabilize(c);
@@ -169,19 +175,28 @@ namespace BladeCombo
             s.hangEnd = s.hangStart + Config.HangTime;
         }
 
-        // Lightning: throws the enemy in an arc to just in front of the player, then bounces once on landing.
+        // Lightning: slams the enemy into the ground, then bounces them towards the player.
         public void LaunchToward(Creature c, Vector3 target)
         {
             State s = Get(c);
             Destabilize(c);
-            Vector3 to = target - c.ragdoll.transform.position;
+            s.launch = Vector3.down * SpikeSpeed;
+            s.hangStart = s.hangEnd = 0f;
+            s.armedUntil = 0f;
+            s.bounceTo = target;
+            s.bounceAt = Time.time + 0.3f;
+        }
+
+        // Arcs the enemy to just in front of the player.
+        void BounceToward(Creature c, State s)
+        {
+            Vector3 to = s.bounceTo - c.ragdoll.transform.position;
             to.y = 0f;
-            float up = Config.LaunchStrength;
+            float up = Config.BounceStrength;
             float air = Mathf.Max(2f * up / 9.81f, 0.5f); // seconds until it lands
             float distance = Mathf.Max(to.magnitude - 1.5f, 0f);
             s.launch = to.normalized * (distance / air) + Vector3.up * up;
-            s.hangStart = s.hangEnd = 0f;
-            s.armedUntil = Time.time + air + 1f;
+            s.bounceAt = 0f;
         }
 
         public void FixedUpdate()
@@ -208,6 +223,18 @@ namespace BladeCombo
                 if (c == null || !Creature.allActive.Contains(c)) { gone.Add(c); continue; }
                 if (s.held && (c.isKilled || now >= s.holdUntil)) { Api.HoldDown(c, this, false); s.held = false; }
                 if (c.ragdoll == null || !c.loaded || c.ragdoll.isGrabbed) continue;
+
+                // Bounce once they reach the floor, or after a second if the floor is not found.
+                if (s.bounceAt > 0f && now >= s.bounceAt && !s.launch.HasValue)
+                {
+                    bool found = Heights(c, out float height, out _);
+                    if ((found && height < 0.35f) || now >= s.bounceAt + 1f)
+                    {
+                        Debug.Log("[BladeCombo] lightning bounce");
+                        BounceToward(c, s);
+                        if (found) Vfx.Slam(floor);
+                    }
+                }
 
                 if (s.launch.HasValue)
                 {
