@@ -50,7 +50,7 @@ ScreenShake=true
 Haptics=true
 # 0 to 1
 HapticStrength=1
-HandAura=false
+HandAura=true
 
 # --- Lightning ---
 Lightning=true
