@@ -34,6 +34,7 @@ namespace ThunderRoad
     {
         public static List<Creature> allActive;
         public bool isPlayer, isKilled, loaded;
+        public Animator animator;
         public Ragdoll ragdoll;
         public RagdollHand handLeft;
         public RagdollHand handRight;
