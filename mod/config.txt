@@ -28,7 +28,7 @@ Juggle=true
 Bounce=true
 # Speeds are in metres per second
 LaunchStrength=6.5
-BounceStrength=4.8
+BounceStrength=7
 # Seconds an airborne enemy floats after a hit
 HangTime=3
 
