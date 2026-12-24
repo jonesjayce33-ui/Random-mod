@@ -91,6 +91,12 @@ namespace BladeCombo
             count = 0;
         }
 
+        static bool Swinging(RagdollHand hand, Vector3 point)
+        {
+            Rigidbody body = hand != null && hand.physicBody != null ? hand.physicBody.rigidBody : null;
+            return body != null && body.velocity.magnitude > 1f && (hand.transform.position - point).magnitude < 1.8f;
+        }
+
         void OnHit(Creature target, CollisionInstance hit, EventTime time)
         {
             if (time != EventTime.OnEnd || hit == null) return;
@@ -106,12 +112,13 @@ namespace BladeCombo
                 Vector3 offset = hit.contactPoint - player.transform.position;
                 offset.y = 0f; // launched enemies are high up, so only count distance along the floor
                 if (offset.magnitude > Reach) return;
+                // The floor hurting an enemy also counts as damage. Only a swinging hand is your hit.
+                if (!Swinging(player.handLeft, hit.contactPoint) && !Swinging(player.handRight, hit.contactPoint)) return;
 
                 float now = Time.unscaledTime;
                 if (lastHit.TryGetValue(target, out float previous) && now - previous < Gap) return;
                 lastHit[target] = now;
-                try { juggle.Hit(target, player, hit.contactPoint); }
-                catch (Exception e) { Debug.LogException(e); }
+                juggle.Queue(target, hit.contactPoint);
                 count = now - comboTime <= Window ? count + 1 : 1;
                 comboTime = now;
 

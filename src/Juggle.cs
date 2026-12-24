@@ -22,6 +22,8 @@ namespace BladeCombo
             public float hangStart, hangEnd;  // gravity is cancelled between these
             public float armedUntil;          // a slam in progress bounces until this time
             public float fall;                // recent peak fall speed
+            public float nextAction;          // no new launch or bounce before this time
+            public float nextStateChange;
             public Vector3? launch;           // velocity to apply on the next physics step
         }
 
@@ -33,12 +35,22 @@ namespace BladeCombo
             return s;
         }
 
-        public void Clear() { states.Clear(); }
+        public void Clear() { states.Clear(); queue.Clear(); }
 
-        public void Hit(Creature c, Creature player, Vector3 point)
+        struct Queued { public Creature target; public Vector3 point; }
+        readonly List<Queued> queue = new List<Queued>();
+
+        public void Queue(Creature target, Vector3 point)
         {
-            if (c.ragdoll == null || !Heights(c, out float low, out float high)) return;
+            if (queue.Count < 8) queue.Add(new Queued { target = target, point = point });
+        }
+
+        void Hit(Creature c, Creature player, Vector3 point)
+        {
+            if (c == null || c.isKilled || !c.loaded || c.ragdoll == null || !Heights(c, out float low, out float high)) return;
             float now = Time.time;
+            if (Get(c).nextAction > now) return;
+            Get(c).nextAction = now + 0.4f;
             float swing = SwingY(player, point);
             bool downward = swing < -SwingSpeed;
 
@@ -96,6 +108,11 @@ namespace BladeCombo
             float now = Time.time;
             if (Creature.allActive == null) return;
 
+            Creature player = Player.local != null ? Player.local.creature : null;
+            if (player != null)
+                foreach (Queued q in queue) Hit(q.target, player, q.point);
+            queue.Clear();
+
             // A telekinesis grab arms the bounce, including for a short time after you let go.
             foreach (Creature c in Creature.allActive)
                 if (c != null && !c.isPlayer && c.loaded && c.ragdoll != null && c.ragdoll.isTkGrabbed)
@@ -111,7 +128,7 @@ namespace BladeCombo
                 Creature c = pair.Key;
                 State s = pair.Value;
                 if (c == null || !Creature.allActive.Contains(c)) { gone.Add(c); continue; }
-                if (c.ragdoll == null || c.ragdoll.isGrabbed) continue;
+                if (c.ragdoll == null || !c.loaded || c.ragdoll.isGrabbed) continue;
 
                 if (s.launch.HasValue)
                 {
@@ -126,9 +143,9 @@ namespace BladeCombo
                 float speed = VerticalSpeed(c);
                 s.fall = Mathf.Max(s.fall * 0.92f, -speed);
 
-                if (now < s.armedUntil && s.fall >= SlamFall && Heights(c, out float low, out _) && low < GroundHeight)
+                if (!c.isKilled && now >= s.nextAction && now < s.armedUntil && s.fall >= SlamFall && Heights(c, out float low, out _) && low < GroundHeight)
                 {
-                    Destabilize(c);
+                    s.nextAction = now + 0.4f;
                     Bounce(s, now);
                 }
                 else if (now >= s.hangStart && now < s.hangEnd)
@@ -147,9 +164,13 @@ namespace BladeCombo
             s.hangEnd = s.hangStart + BounceHang;
         }
 
-        static void Destabilize(Creature c)
+        // Changing the ragdoll state over and over is risky, so do it at most once a second.
+        void Destabilize(Creature c)
         {
-            if (!c.isKilled) c.ragdoll.SetState(Ragdoll.State.Destabilized);
+            State s = Get(c);
+            if (c.isKilled || Time.time < s.nextStateChange) return;
+            s.nextStateChange = Time.time + 1f;
+            c.ragdoll.SetState(Ragdoll.State.Destabilized);
         }
 
         // Vertical speed of whichever hand is closer to the hit.
